@@ -306,21 +306,46 @@
       pointer-events: none;
       z-index: 1;
     }
-    .avatar-canvas-wrap {
+    /* Canvas hidden — mouth animation done via photo warp */
+    .avatar-canvas-wrap { display: none; }
+    #avatarCanvas { display: none; }
+    .avatar-outer-ring, .avatar-outer-ring-2 { display: none; }
+
+    /* Mouth region overlay — subtle vertical squish animation on lips area */
+    .mouth-overlay {
       position: absolute;
-      bottom: 36%;
-      left: 50%;
-      transform: translateX(-50%);
-      width: 110px;
-      height: 36px;
       z-index: 2;
       pointer-events: none;
-      opacity: 0;
-      transition: opacity 0.3s;
+      overflow: hidden;
+      /* positioned over mouth in photo — tuned for the cowboy portrait */
+      bottom: 33%;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 22%;
+      height: 6%;
+      border-radius: 40%;
     }
-    .avatar-canvas-wrap.speaking { opacity: 0.9; }
-    #avatarCanvas { width: 100%; height: 100%; display: block; }
-    .avatar-outer-ring, .avatar-outer-ring-2 { display: none; }
+    .mouth-overlay .mouth-img {
+      position: absolute;
+      /* pull the full portrait photo in, offset so the mouth region is visible */
+      width: 454%;   /* 100 / 22% = ~4.54x */
+      height: 1667%; /* 100 / 6%  = ~16.67x */
+      left: -154%;   /* center the portrait: (454-100)/2 = 177, but offset for face center */
+      top: -1067%;   /* pull mouth into view: portrait mouth is ~33% from bottom = 67% from top */
+      object-fit: cover;
+      object-position: center top;
+    }
+    /* Jaw-drop keyframe — subtle vertical scale on the lower half */
+    @keyframes jawOpen {
+      0%   { clip-path: inset(50% 0 0 0); transform: scaleY(1); }
+      30%  { clip-path: inset(50% 0 0 0); transform: scaleY(1.6); }
+      60%  { clip-path: inset(50% 0 0 0); transform: scaleY(1); }
+      100% { clip-path: inset(50% 0 0 0); transform: scaleY(1.3); }
+    }
+    .mouth-overlay.speaking .mouth-img {
+      transform-origin: top center;
+      animation: jawOpen 0.35s ease-in-out infinite alternate;
+    }
 
     .speaking-indicator {
       position: absolute;
@@ -660,8 +685,13 @@
       <!-- Left: Talking Avatar -->
       <div class="avatar-panel">
         <img src="avatar.png" alt="Shackelford" class="avatar-photo" />
-        <div class="avatar-canvas-wrap" id="mouthOverlay">
-          <canvas id="avatarCanvas" width="220" height="72"></canvas>
+        <!-- Mouth animation overlay — mirrors the photo cropped to lip region -->
+        <div class="mouth-overlay" id="mouthOverlay">
+          <img src="avatar.png" alt="" class="mouth-img" id="mouthImg" />
+        </div>
+        <!-- Hidden canvas kept for JS compat -->
+        <div class="avatar-canvas-wrap" style="display:none">
+          <canvas id="avatarCanvas" width="4" height="4"></canvas>
           <div class="avatar-outer-ring"></div>
           <div class="avatar-outer-ring-2"></div>
         </div>
@@ -958,23 +988,8 @@
 
     // ── Mouth animation loop ──────────────────────────────────────────────────
     let rafId = null;
-    function animateMouth() {
-      if (isSpeaking) {
-        // Oscillate mouth open/close with some randomness
-        mouthTarget = 0.4 + Math.random() * 0.6;
-      } else {
-        mouthTarget = 0;
-      }
-      // Smooth toward target
-      mouthOpenAmount += (mouthTarget - mouthOpenAmount) * 0.25;
-      if (Math.abs(mouthOpenAmount) < 0.01) mouthOpenAmount = 0;
-
-      drawAvatar(mouthOpenAmount);
-      rafId = requestAnimationFrame(animateMouth);
-    }
-
-    // Start the draw loop
-    animateMouth();
+    // Mouth animation uses CSS on .mouth-overlay — canvas loop disabled
+    function animateMouth() {} // no-op
 
     function setSpeaking(state) {
       isSpeaking = state;
