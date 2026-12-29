@@ -236,7 +236,7 @@
     .section-heading em { font-style: italic; color: var(--orange-light); }
     .about-body {
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: 3fr 2fr;
       gap: 3rem;
       margin-top: 2.5rem;
     }
@@ -276,76 +276,62 @@
 
     .chat-split {
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: 3fr 2fr;
       min-height: calc(100vh - 160px);
       border-top: 1px solid var(--border);
     }
 
-    /* ── Avatar Panel (left) ── */
+    /* ── Avatar Panel (left) — full-height photo ── */
     .avatar-panel {
       position: relative;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      padding: 3rem 2rem;
-      background: linear-gradient(135deg, var(--brown-deep) 0%, var(--brown-deepest) 100%);
-      border-right: 1px solid var(--border);
       overflow: hidden;
+      background: var(--brown-deepest);
+      min-height: calc(100vh - 160px);
     }
-
-    /* ambient glow behind avatar */
-    .avatar-panel::before {
-      content: '';
+    .avatar-photo {
       position: absolute;
-      width: 400px; height: 400px;
-      border-radius: 50%;
-      background: radial-gradient(circle, rgba(184,92,26,0.08) 0%, transparent 70%);
-      pointer-events: none;
-    }
-
-    /* ── Talking Avatar Canvas ── */
-    .avatar-canvas-wrap {
-      position: relative;
-      width: 320px;
-      height: 320px;
-      flex-shrink: 0;
-    }
-
-    #avatarCanvas {
+      inset: 0;
       width: 100%;
       height: 100%;
-      border-radius: 50%;
-      border: 2px solid var(--border-light);
-      box-shadow:
-        0 0 0 8px rgba(184,92,26,0.07),
-        0 0 60px rgba(184,92,26,0.15),
-        inset 0 2px 8px rgba(0,0,0,0.4);
+      object-fit: cover;
+      object-position: center top;
       display: block;
     }
-
-    .avatar-outer-ring {
+    .avatar-panel::after {
+      content: '';
       position: absolute;
-      inset: -14px;
-      border-radius: 50%;
-      border: 1px solid rgba(184,92,26,0.2);
+      bottom: 0; left: 0; right: 0;
+      height: 180px;
+      background: linear-gradient(to top, rgba(26,15,7,0.95) 0%, transparent 100%);
       pointer-events: none;
+      z-index: 1;
     }
-    .avatar-outer-ring-2 {
+    .avatar-canvas-wrap {
       position: absolute;
-      inset: -26px;
-      border-radius: 50%;
-      border: 1px solid rgba(184,92,26,0.08);
+      bottom: 36%;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 110px;
+      height: 36px;
+      z-index: 2;
       pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.3s;
     }
+    .avatar-canvas-wrap.speaking { opacity: 0.9; }
+    #avatarCanvas { width: 100%; height: 100%; display: block; }
+    .avatar-outer-ring, .avatar-outer-ring-2 { display: none; }
 
-    /* Speaking indicator bar */
     .speaking-indicator {
+      position: absolute;
+      bottom: 90px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 3;
       display: flex;
       align-items: flex-end;
       gap: 4px;
       height: 32px;
-      margin-top: 2rem;
       opacity: 0;
       transition: opacity 0.3s;
     }
@@ -353,7 +339,7 @@
     .speaking-indicator .bar {
       width: 4px;
       border-radius: 2px;
-      background: var(--orange-burnt);
+      background: var(--orange-glow);
       animation: none;
     }
     .speaking-indicator.active .bar { animation: soundwave 0.8s ease-in-out infinite alternate; }
@@ -371,30 +357,39 @@
     }
 
     .avatar-name-tag {
-      margin-top: 1.5rem;
+      position: absolute;
+      bottom: 24px;
+      left: 0; right: 0;
       text-align: center;
+      z-index: 3;
     }
     .avatar-name-tag h3 {
-      font-size: 1.4rem;
+      font-size: 1.5rem;
       font-weight: normal;
       letter-spacing: 0.15em;
       text-transform: uppercase;
       color: var(--cream);
       margin-bottom: 0.25rem;
+      text-shadow: 0 2px 10px rgba(0,0,0,0.9);
     }
     .avatar-name-tag p {
       font-size: 0.8rem;
       letter-spacing: 0.2em;
       text-transform: uppercase;
-      color: var(--orange-burnt);
+      color: var(--orange-glow);
       font-style: italic;
+      text-shadow: 0 1px 6px rgba(0,0,0,0.9);
     }
 
-    /* ── Chat Panel (right) ── */
+    /* ── Chat Panel (right) — sticky top ── */
     .chat-panel {
       display: flex;
       flex-direction: column;
       background: var(--brown-deep);
+      align-self: start;
+      position: sticky;
+      top: 60px;
+      max-height: calc(100vh - 60px);
     }
 
     .chat-title-bar {
@@ -585,8 +580,8 @@
     /* ── Responsive ── */
     @media (max-width: 860px) {
       .chat-split { grid-template-columns: 1fr; }
-      .avatar-panel { border-right: none; border-bottom: 1px solid var(--border); padding: 2rem; }
-      .avatar-canvas-wrap { width: 220px; height: 220px; }
+      .avatar-panel { min-height: 70vw; }
+      .chat-panel { position: static; max-height: none; }
       .chat-messages { max-height: 320px; }
       .about-body { grid-template-columns: 1fr; gap: 2rem; }
       nav { padding: 0 1rem; }
@@ -664,8 +659,9 @@
 
       <!-- Left: Talking Avatar -->
       <div class="avatar-panel">
-        <div class="avatar-canvas-wrap">
-          <canvas id="avatarCanvas" width="320" height="320"></canvas>
+        <img src="avatar.png" alt="Shackelford" class="avatar-photo" />
+        <div class="avatar-canvas-wrap" id="mouthOverlay">
+          <canvas id="avatarCanvas" width="220" height="72"></canvas>
           <div class="avatar-outer-ring"></div>
           <div class="avatar-outer-ring-2"></div>
         </div>
@@ -984,6 +980,8 @@
       isSpeaking = state;
       speakingIndicator.classList.toggle('active', state);
       avatarStatus.textContent = state ? 'Speaking...' : 'Ready';
+      const overlay = document.getElementById('mouthOverlay');
+      if (overlay) overlay.classList.toggle('speaking', state);
     }
 
     // ── Auto-resize textarea ──────────────────────────────────────────────────
