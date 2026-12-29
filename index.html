@@ -692,9 +692,7 @@
 
   <script>
     // ── Configuration ────────────────────────────────────────────────────────
-    const BOT_TOKEN='8715893776:AAFHfaEdt4ciUGjoOiJYyAMTFsxrGOgJ5U8';
-    const CHAT_ID   = '8265204513';
-    const TG_API    = 'https://api.telegram.org/bot' + BOT_TOKEN;
+    const WORKER_URL = 'https://shackelford-chat.mikeg-270.workers.dev';
 
     // ── State ─────────────────────────────────────────────────────────────────
     const conversationHistory = [];
@@ -807,45 +805,25 @@
       appendThinking();
 
       try {
-        // 1. Send message to Telegram
-        const sendRes = await fetch(TG_API + '/sendMessage', {
+        // Send message to Cloudflare Worker proxy
+        const res = await fetch(WORKER_URL + '/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ chat_id: CHAT_ID, text: text })
+          body: JSON.stringify({
+            message: text,
+            history: conversationHistory.slice(-10), // last 10 messages for context
+          }),
         });
-        if (!sendRes.ok) throw new Error('Failed to send message.');
-        const sendData = await sendRes.json();
-        const sentMsgId = sendData.result.message_id;
 
-        // 2. Poll for reply (messages newer than sent message)
-        let reply = null;
-        let attempts = 0;
-        const maxAttempts = 30; // 30 * 2s = 60s timeout
-        
-        while (!reply && attempts < maxAttempts) {
-          await new Promise(r => setTimeout(r, 2000));
-          attempts++;
-          
-          const updatesRes = await fetch(TG_API + '/getUpdates?offset=-10&limit=10');
-          if (!updatesRes.ok) continue;
-          
-          const updatesData = await updatesRes.json();
-          const updates = updatesData.result || [];
-          
-          // Find bot reply (from bot, after our message)
-          for (const update of updates.reverse()) {
-            const msg = update.message || update.channel_post;
-            if (!msg) continue;
-            if (msg.message_id <= sentMsgId) continue;
-            if (msg.from && msg.from.id === parseInt(CHAT_ID)) continue; // skip own messages
-            if (msg.text) {
-              reply = msg.text;
-              break;
-            }
-          }
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.error || 'Server error ' + res.status);
         }
 
-        if (!reply) throw new Error('No response received. Check Telegram for my reply.');
+        const data = await res.json();
+        const reply = data.reply || '';
+
+        if (!reply) throw new Error('Empty response from Shackelford.');
 
         // Add assistant reply to history
         conversationHistory.push({ role: 'assistant', content: reply });
