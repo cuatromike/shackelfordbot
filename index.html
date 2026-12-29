@@ -692,15 +692,12 @@
 
   <script>
     // ── Configuration ────────────────────────────────────────────────────────
-    const API_URL   = 'http://187.124.211.199:8642/v1/chat/completions';
-    const API_KEY   = '4cdaa873d3c80be149f4e57e4444d5f66f038b82b04c6a8c5858fdeeb921dd5e';
-    const MODEL     = 'hermes-agent';
-    const SYSTEM_PROMPT = `You are Shackelford — an older, plain-spoken cowboy with decades of hard-earned experience. You speak directly and honestly. You have no patience for empty filler words or corporate-speak. You are helpful, knowledgeable, and unfailingly straightforward. You do not use emojis. You answer questions as if you have been around long enough to know the answer, and you give it without preamble. You are gruff but not unkind. You call people "friend" on occasion but do not overdo it.`;
+    const BOT_TOKEN='8715893776:AAFHfaEdt4ciUGjoOiJYyAMTFsxrGOgJ5U8';
+    const CHAT_ID   = '8265204513';
+    const TG_API    = 'https://api.telegram.org/bot' + BOT_TOKEN;
 
     // ── State ─────────────────────────────────────────────────────────────────
-    const conversationHistory = [
-      { role: 'system', content: SYSTEM_PROMPT }
-    ];
+    const conversationHistory = [];
     let isLoading = false;
 
     // ── DOM refs ──────────────────────────────────────────────────────────────
@@ -810,29 +807,45 @@
       appendThinking();
 
       try {
-        const response = await fetch(API_URL, {
+        // 1. Send message to Telegram
+        const sendRes = await fetch(TG_API + '/sendMessage', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer ' + API_KEY
-          },
-          body: JSON.stringify({
-            model:    MODEL,
-            messages: conversationHistory,
-            stream:   false
-          })
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chat_id: CHAT_ID, text: text })
         });
+        if (!sendRes.ok) throw new Error('Failed to send message.');
+        const sendData = await sendRes.json();
+        const sentMsgId = sendData.result.message_id;
 
-        if (!response.ok) {
-          let errText = '';
-          try { errText = (await response.json()).error?.message || ''; } catch (_) {}
-          throw new Error('Server responded with ' + response.status + (errText ? ': ' + errText : ''));
+        // 2. Poll for reply (messages newer than sent message)
+        let reply = null;
+        let attempts = 0;
+        const maxAttempts = 30; // 30 * 2s = 60s timeout
+        
+        while (!reply && attempts < maxAttempts) {
+          await new Promise(r => setTimeout(r, 2000));
+          attempts++;
+          
+          const updatesRes = await fetch(TG_API + '/getUpdates?offset=-10&limit=10');
+          if (!updatesRes.ok) continue;
+          
+          const updatesData = await updatesRes.json();
+          const updates = updatesData.result || [];
+          
+          // Find bot reply (from bot, after our message)
+          for (const update of updates.reverse()) {
+            const msg = update.message || update.channel_post;
+            if (!msg) continue;
+            if (msg.message_id <= sentMsgId) continue;
+            if (msg.from && msg.from.id === parseInt(CHAT_ID)) continue; // skip own messages
+            if (msg.text) {
+              reply = msg.text;
+              break;
+            }
+          }
         }
 
-        const data = await response.json();
-        const reply = data?.choices?.[0]?.message?.content;
-
-        if (!reply) throw new Error('Empty response from server.');
+        if (!reply) throw new Error('No response received. Check Telegram for my reply.');
 
         // Add assistant reply to history
         conversationHistory.push({ role: 'assistant', content: reply });
