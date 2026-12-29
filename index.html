@@ -831,6 +831,23 @@
         // Show reply
         appendMessage('bot', reply);
 
+        // Play audio if available
+        if (data.audio) {
+          try {
+            const audioBytes = atob(data.audio);
+            const audioArray = new Uint8Array(audioBytes.length);
+            for (let i = 0; i < audioBytes.length; i++) {
+              audioArray[i] = audioBytes.charCodeAt(i);
+            }
+            const blob = new Blob([audioArray], { type: 'audio/mpeg' });
+            const audioUrl = URL.createObjectURL(blob);
+            const audio = new Audio(audioUrl);
+            audio.play().catch(() => {});
+          } catch (audioErr) {
+            console.error('Audio playback error:', audioErr);
+          }
+        }
+
       } catch (err) {
         // Remove thinking indicator
         const thinking = document.getElementById('thinkingMsg');
