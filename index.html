@@ -841,8 +841,21 @@
             }
             const blob = new Blob([audioArray], { type: 'audio/mpeg' });
             const audioUrl = URL.createObjectURL(blob);
+
+            // Try autoplay first, fall back to play button
             const audio = new Audio(audioUrl);
-            audio.play().catch(() => {});
+            audio.play().catch(() => {
+              // Autoplay blocked — add a play button to the last bot message
+              const bubbles = messagesEl.querySelectorAll('.message.bot .message-bubble');
+              const lastBubble = bubbles[bubbles.length - 1];
+              if (lastBubble) {
+                const playBtn = document.createElement('button');
+                playBtn.textContent = '▶ Play voice';
+                playBtn.style.cssText = 'display:block;margin-top:8px;background:#8B6914;color:#f5e6c8;border:none;padding:4px 12px;cursor:pointer;font-family:inherit;font-size:0.85em;';
+                playBtn.onclick = () => { audio.play(); playBtn.remove(); };
+                lastBubble.appendChild(playBtn);
+              }
+            });
           } catch (audioErr) {
             console.error('Audio playback error:', audioErr);
           }
