@@ -920,7 +920,7 @@
     function setSpeaking(state) {
       isSpeaking = state;
       speakingIndicator.classList.toggle('active', state);
-      avatarStatus.textContent = state ? 'Speaking...' : 'Ready';
+      if (avatarStatus) avatarStatus.textContent = state ? 'Speaking...' : 'Ready';
       const overlay = document.getElementById('mouthOverlay');
       if (overlay) overlay.classList.toggle('speaking', state);
     }
@@ -951,7 +951,7 @@
       if (state) {
         statusDot.classList.add('loading');
         statusLabel.textContent = 'Shackelford — Thinking...';
-        avatarStatus.textContent = 'Thinking...';
+        if (avatarStatus) avatarStatus.textContent = 'Thinking...';
       } else {
         statusDot.classList.remove('loading');
         statusLabel.textContent = 'Shackelford — Ready';
