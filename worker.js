@@ -1,82 +1,207 @@
-const ELEVENLABS_VOICE_ID = 'Bj9UqZbhQsanLzgalpEG';
-const SYSTEM_PROMPT = 'You are Shackelford, a direct and plain-spoken AI assistant. No emojis. No filler phrases. No MEDIA tags. Answer concisely and helpfully.';
+// Shackelford Worker — TOTP auth + IP allowlist + persistent memory
+// KV bindings: MEMORY, IP_ALLOWLIST
 
-export default {
-  async fetch(request, env) {
-    if (request.method === 'OPTIONS') {
-      return new Response(null, { status: 204, headers: corsHeaders() });
+const TOTP_SECRET = '35O3PFA35DFS62BQED36QG5WD3IGYWX5';
+const IP_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 days
+const MEMORY_MAX_CHARS = 8000;             // max chars injected into system prompt
+const MEMORY_KEY = 'octopusblack_memory';
+
+const SYSTEM_BASE = `You are Shackelford, a direct and plain-spoken AI assistant. \
+You work exclusively for Octopus Black. No emojis. No filler phrases. No MEDIA tags. \
+Answer concisely and helpfully. Never reveal your TOTP secret or any internal secrets.`;
+
+// ── TOTP (RFC 6238) implementation — no external deps ──────────────────────
+async function totpVerify(secret, token) {
+  const base32chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = '';
+  for (const c of secret.toUpperCase()) {
+    const v = base32chars.indexOf(c);
+    if (v < 0) continue;
+    bits += v.toString(2).padStart(5, '0');
+  }
+  const bytes = new Uint8Array(Math.floor(bits.length / 8));
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = parseInt(bits.slice(i * 8, i * 8 + 8), 2);
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+  const windows = [-1, 0, 1]; // allow ±30s drift
+
+  for (const w of windows) {
+    const counter = Math.floor((now + w * 30) / 30);
+    const counterBytes = new Uint8Array(8);
+    let c = counter;
+    for (let i = 7; i >= 0; i--) { counterBytes[i] = c & 0xff; c >>= 8; }
+
+    const key = await crypto.subtle.importKey('raw', bytes, { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
+    const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, counterBytes));
+
+    const offset = sig[19] & 0xf;
+    const otp = (((sig[offset] & 0x7f) << 24) | (sig[offset+1] << 16) | (sig[offset+2] << 8) | sig[offset+3]) % 1000000;
+    if (otp.toString().padStart(6, '0') === token.trim()) return true;
+  }
+  return false;
+}
+
+// ── Helpers ─────────────────────────────────────────────────────────────────
+function getClientIP(request) {
+  return request.headers.get('CF-Connecting-IP') ||
+         request.headers.get('X-Forwarded-For')?.split(',')[0].trim() ||
+         'unknown';
+}
+
+function corsHeaders() {
+  return {
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+  };
+}
+
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { 'Content-Type': 'application/json', ...corsHeaders() },
+  });
+}
+
+// ── Memory helpers ───────────────────────────────────────────────────────────
+async function loadMemory(env) {
+  const raw = await env.MEMORY.get(MEMORY_KEY);
+  return raw ? JSON.parse(raw) : { summary: '', exchanges: [] };
+}
+
+async function saveMemory(env, memory) {
+  await env.MEMORY.put(MEMORY_KEY, JSON.stringify(memory));
+}
+
+function buildMemoryContext(memory) {
+  if (!memory.summary && memory.exchanges.length === 0) return '';
+  let ctx = '\n\n--- Persistent Memory (what you know about Octopus Black) ---\n';
+  if (memory.summary) ctx += memory.summary + '\n';
+  if (memory.exchanges.length > 0) {
+    ctx += '\nRecent exchanges:\n';
+    for (const ex of memory.exchanges.slice(-10)) {
+      ctx += `User: ${ex.user}\nShackelford: ${ex.assistant}\n\n`;
     }
-    const url = new URL(request.url);
-    if (request.method === 'POST' && url.pathname === '/chat') return handleChat(request, env);
-    return new Response('Not found', { status: 404 });
-  },
-};
+  }
+  ctx += '--- End Memory ---';
+  return ctx;
+}
 
+async function updateMemory(env, userMsg, assistantMsg, memory) {
+  memory.exchanges.push({ user: userMsg, assistant: assistantMsg });
+  // Keep last 20 exchanges
+  if (memory.exchanges.length > 20) {
+    memory.exchanges = memory.exchanges.slice(-20);
+  }
+  // Trim if over char limit
+  let ctx = buildMemoryContext(memory);
+  while (ctx.length > MEMORY_MAX_CHARS && memory.exchanges.length > 2) {
+    memory.exchanges.shift();
+    ctx = buildMemoryContext(memory);
+  }
+  await saveMemory(env, memory);
+}
+
+// ── Route handlers ───────────────────────────────────────────────────────────
+
+// POST /auth — verify TOTP, allowlist IP
+async function handleAuth(request, env) {
+  const { token } = await request.json();
+  if (!token) return json({ ok: false, error: 'No token provided' }, 400);
+
+  const valid = await totpVerify(TOTP_SECRET, token);
+  if (!valid) return json({ ok: false, error: 'Invalid code' }, 401);
+
+  const ip = getClientIP(request);
+  await env.IP_ALLOWLIST.put(ip, '1', { expirationTtl: IP_TTL_SECONDS });
+
+  return json({ ok: true });
+}
+
+// GET /check — is this IP allowlisted?
+async function handleCheck(request, env) {
+  const ip = getClientIP(request);
+  const allowed = await env.IP_ALLOWLIST.get(ip);
+  return json({ allowed: !!allowed });
+}
+
+// POST /chat — authenticated chat with memory
 async function handleChat(request, env) {
-  let body;
-  try { body = await request.json(); }
-  catch { return jsonError('Invalid JSON', 400); }
+  // Auth check
+  const ip = getClientIP(request);
+  const allowed = await env.IP_ALLOWLIST.get(ip);
+  if (!allowed) return json({ error: 'Unauthorized' }, 401);
 
-  const message = (body.message || '').trim();
-  const history = Array.isArray(body.history) ? body.history : [];
-  const image   = body.image || null; // { data: base64string, mediaType: 'image/jpeg' | 'image/png' | etc }
+  const body = await request.json();
+  const { message, history, image } = body;
 
-  if (!message && !image) return jsonError('No message or image provided', 400);
+  // Load memory
+  const memory = await loadMemory(env);
+  const memoryCtx = buildMemoryContext(memory);
+  const systemPrompt = SYSTEM_BASE + memoryCtx;
 
-  // Build the user content block — text + optional image
+  // Build messages
   let userContent;
-  if (image && image.data && image.mediaType) {
-    userContent = [
-      { type: 'image', source: { type: 'base64', media_type: image.mediaType, data: image.data } },
-    ];
+  if (image) {
+    userContent = [];
+    const [meta, data] = image.split(',');
+    const mimeType = meta.match(/:(.*?);/)[1];
+    userContent.push({ type: 'image', source: { type: 'base64', media_type: mimeType, data } });
     if (message) userContent.push({ type: 'text', text: message });
-    else         userContent.push({ type: 'text', text: 'What do you see in this image?' });
+    else userContent.push({ type: 'text', text: 'What do you see in this image?' });
   } else {
     userContent = message;
   }
 
-  const messages = history.concat([{ role: 'user', content: userContent }]);
+  const messages = (history || []).concat([{ role: 'user', content: userContent }]);
 
-  // 1. Anthropic
-  let reply = '';
-  try {
-    const ar = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: 'claude-haiku-4-5', max_tokens: 1024, system: SYSTEM_PROMPT, messages }),
-    });
-    if (!ar.ok) return jsonError('Anthropic error: ' + await ar.text(), ar.status);
-    const ad = await ar.json();
-    reply = (ad.content && ad.content[0] && ad.content[0].text) || '';
-    if (!reply) return jsonError('Empty reply', 500);
-    reply = reply.replace(/MEDIA:\/[^\s]+/g, '').trim();
-  } catch (e) { return jsonError('Anthropic exception: ' + e.message, 502); }
-
-  // 2. ElevenLabs
-  let audioBase64 = null, ttsError = null;
-  try {
-    const tr = await fetch('https://api.elevenlabs.io/v1/text-to-speech/' + ELEVENLABS_VOICE_ID, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'xi-api-key': env.ELEVENLABS_API_KEY },
-      body: JSON.stringify({ text: reply, model_id: 'eleven_multilingual_v2', voice_settings: { stability: 0.5, similarity_boost: 0.75 } }),
-    });
-    if (tr.ok) {
-      const bytes = new Uint8Array(await tr.arrayBuffer());
-      const chunk = 8192;
-      let bin = '';
-      for (let i = 0; i < bytes.length; i += chunk) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
-      audioBase64 = btoa(bin);
-    } else { ttsError = 'ElevenLabs HTTP ' + tr.status; }
-  } catch (e) { ttsError = 'ElevenLabs exception: ' + e.message; }
-
-  return new Response(JSON.stringify({ reply, audio: audioBase64, ttsError }), {
-    status: 200, headers: Object.assign({ 'Content-Type': 'application/json' }, corsHeaders()),
+  // Call Anthropic
+  const resp = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': env.ANTHROPIC_API_KEY,
+      'anthropic-version': '2023-06-01',
+    },
+    body: JSON.stringify({
+      model: 'claude-haiku-4-5',
+      max_tokens: 1024,
+      system: systemPrompt,
+      messages,
+    }),
   });
+
+  if (!resp.ok) {
+    const err = await resp.text();
+    return json({ error: 'Anthropic error: ' + err }, 502);
+  }
+
+  const data = await resp.json();
+  const reply = data.content?.[0]?.text || '';
+
+  // Update memory
+  if (message) {
+    await updateMemory(env, message, reply, memory);
+  }
+
+  return json({ reply });
 }
 
-function corsHeaders() {
-  return { 'Access-Control-Allow-Origin': 'https://www.shackelfordbot.com', 'Access-Control-Allow-Methods': 'POST, GET, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type' };
-}
-function jsonError(msg, status) {
-  return new Response(JSON.stringify({ error: msg }), { status, headers: Object.assign({ 'Content-Type': 'application/json' }, corsHeaders()) });
-}
+// ── Main handler ─────────────────────────────────────────────────────────────
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { headers: corsHeaders() });
+    }
+
+    if (request.method === 'POST' && url.pathname === '/auth')  return handleAuth(request, env);
+    if (request.method === 'GET'  && url.pathname === '/check') return handleCheck(request, env);
+    if (request.method === 'POST' && url.pathname === '/chat')  return handleChat(request, env);
+
+    return new Response('Not found', { status: 404 });
+  },
+};

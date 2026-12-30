@@ -773,9 +773,81 @@
     <p>shackelfordbot.com &mdash; Powered by <a href="https://nousresearch.com" target="_blank" rel="noopener">Nous Research</a> Hermes</p>
   </footer>
 
+  <!-- Auth overlay -->
+  <div id="authOverlay" style="display:none;position:fixed;inset:0;background:var(--brown-deepest);z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.5rem;">
+    <div style="text-align:center;">
+      <div style="font-size:2rem;font-weight:700;color:var(--orange-glow);letter-spacing:0.05em;">SHACKELFORD</div>
+      <div style="color:var(--cream-dim);margin-top:0.4rem;font-size:0.9rem;">Private access only</div>
+    </div>
+    <div style="display:flex;flex-direction:column;align-items:center;gap:0.75rem;width:260px;">
+      <input id="totpInput" type="text" inputmode="numeric" maxlength="6" placeholder="6-digit code"
+        style="width:100%;padding:0.75rem 1rem;background:var(--brown-mid);border:1px solid var(--border-light);border-radius:8px;color:var(--cream);font-size:1.2rem;letter-spacing:0.2em;text-align:center;outline:none;" />
+      <button id="totpBtn"
+        style="width:100%;padding:0.75rem;background:var(--orange-burnt);border:none;border-radius:8px;color:var(--cream);font-size:1rem;font-weight:600;cursor:pointer;">
+        Authenticate
+      </button>
+      <div id="totpError" style="color:#e05;font-size:0.85rem;display:none;">Invalid code. Try again.</div>
+    </div>
+  </div>
+
   <script>
     // ── Config ────────────────────────────────────────────────────────────────
     const WORKER_URL = 'https://shackelford-chat.mikeg-270.workers.dev';
+
+    // ── Auth ──────────────────────────────────────────────────────────────────
+    const authOverlay = document.getElementById('authOverlay');
+    const totpInput   = document.getElementById('totpInput');
+    const totpBtn     = document.getElementById('totpBtn');
+    const totpError   = document.getElementById('totpError');
+
+    async function checkAuth() {
+      try {
+        const res = await fetch(WORKER_URL + '/check');
+        const data = await res.json();
+        if (data.allowed) {
+          authOverlay.style.display = 'none';
+        } else {
+          authOverlay.style.display = 'flex';
+          setTimeout(() => totpInput.focus(), 100);
+        }
+      } catch(e) {
+        authOverlay.style.display = 'flex';
+      }
+    }
+
+    async function submitTOTP() {
+      const token = totpInput.value.trim();
+      if (token.length !== 6) return;
+      totpBtn.disabled = true;
+      totpBtn.textContent = 'Verifying...';
+      totpError.style.display = 'none';
+      try {
+        const res = await fetch(WORKER_URL + '/auth', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token }),
+        });
+        const data = await res.json();
+        if (data.ok) {
+          authOverlay.style.display = 'none';
+        } else {
+          totpError.style.display = 'block';
+          totpInput.value = '';
+          totpInput.focus();
+        }
+      } catch(e) {
+        totpError.textContent = 'Connection error. Try again.';
+        totpError.style.display = 'block';
+      }
+      totpBtn.disabled = false;
+      totpBtn.textContent = 'Authenticate';
+    }
+
+    totpBtn.addEventListener('click', submitTOTP);
+    totpInput.addEventListener('keydown', e => { if (e.key === 'Enter') submitTOTP(); });
+
+    // Check auth on load
+    checkAuth();
 
     // ── State ─────────────────────────────────────────────────────────────────
     const conversationHistory = [];

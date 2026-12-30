@@ -1,0 +1,11 @@
+name = "shackelford-chat"
+main = "worker.js"
+compatibility_date = "2024-01-01"
+
+[[kv_namespaces]]
+binding = "MEMORY"
+id = "9b68086f4b074c7199464cc72dafd572"
+
+[[kv_namespaces]]
+binding = "IP_ALLOWLIST"
+id = "3b7637f509a34e239aba40295a13e339"
