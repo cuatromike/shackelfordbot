@@ -491,11 +491,79 @@
       border-top: 1px solid var(--border);
       padding: 1rem 1.25rem;
       display: flex;
-      gap: 0.75rem;
-      align-items: flex-end;
+      flex-direction: column;
+      gap: 0.6rem;
       background: rgba(0,0,0,0.2);
       flex-shrink: 0;
     }
+    .chat-input-row {
+      display: flex;
+      gap: 0.75rem;
+      align-items: flex-end;
+    }
+    .attach-btn {
+      flex-shrink: 0;
+      width: 44px;
+      height: 44px;
+      background: transparent;
+      border: 1px solid var(--border);
+      border-radius: 2px;
+      color: var(--cream-dim);
+      cursor: pointer;
+      font-size: 1.2rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: border-color 0.2s, color 0.2s;
+    }
+    .attach-btn:hover { border-color: var(--orange-burnt); color: var(--orange-light); }
+    .attach-btn.has-file { border-color: var(--orange-burnt); color: var(--orange-glow); }
+    #fileInput { display: none; }
+
+    .attachment-preview {
+      display: none;
+      align-items: center;
+      gap: 0.6rem;
+      padding: 0.4rem 0.6rem;
+      background: rgba(255,255,255,0.04);
+      border: 1px solid var(--border);
+      border-radius: 2px;
+    }
+    .attachment-preview.visible { display: flex; }
+    .attachment-preview img {
+      width: 36px;
+      height: 36px;
+      object-fit: cover;
+      border-radius: 2px;
+      border: 1px solid var(--border-light);
+    }
+    .attachment-preview .file-icon {
+      width: 36px;
+      height: 36px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.4rem;
+      color: var(--orange-light);
+    }
+    .attachment-preview .file-name {
+      flex: 1;
+      font-size: 0.8rem;
+      color: var(--cream-dim);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .attachment-remove {
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 1rem;
+      padding: 0 0.25rem;
+      flex-shrink: 0;
+    }
+    .attachment-remove:hover { color: var(--cream); }
     .chat-input {
       flex: 1;
       background: rgba(255,255,255,0.05);
@@ -659,13 +727,23 @@
         </div>
 
         <div class="chat-input-area">
-          <textarea
-            class="chat-input"
-            id="chatInput"
-            placeholder="Type your message..."
-            rows="1"
-          ></textarea>
-          <button class="send-btn" id="sendBtn" onclick="sendMessage()">Send</button>
+          <div class="attachment-preview" id="attachmentPreview">
+            <span class="file-icon" id="attachIcon">📄</span>
+            <img id="attachThumb" src="" alt="" style="display:none" />
+            <span class="file-name" id="attachName"></span>
+            <button class="attachment-remove" id="attachRemove" title="Remove">✕</button>
+          </div>
+          <div class="chat-input-row">
+            <input type="file" id="fileInput" accept="image/*,.pdf,.txt,.csv,.md" />
+            <button class="attach-btn" id="attachBtn" title="Attach file">📎</button>
+            <textarea
+              class="chat-input"
+              id="chatInput"
+              placeholder="Type your message..."
+              rows="1"
+            ></textarea>
+            <button class="send-btn" id="sendBtn" onclick="sendMessage()">Send</button>
+          </div>
         </div>
       </div>
 
@@ -694,6 +772,56 @@
     const statusDot         = document.getElementById('statusDot');
     const statusLabel       = document.getElementById('statusLabel');
     const speakingIndicator = document.getElementById('speakingIndicator');
+    const fileInput         = document.getElementById('fileInput');
+    const attachBtn         = document.getElementById('attachBtn');
+    const attachmentPreview = document.getElementById('attachmentPreview');
+    const attachThumb       = document.getElementById('attachThumb');
+    const attachIcon        = document.getElementById('attachIcon');
+    const attachName        = document.getElementById('attachName');
+    const attachRemove      = document.getElementById('attachRemove');
+
+    // ── Attachment state ──────────────────────────────────────────────────────
+    let pendingFile = null; // { data: base64, mediaType, name, isImage }
+
+    attachBtn.addEventListener('click', () => fileInput.click());
+
+    fileInput.addEventListener('change', () => {
+      const file = fileInput.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const dataUrl = e.target.result;
+        const [header, data] = dataUrl.split(',');
+        const mediaType = header.match(/:(.*?);/)[1];
+        const isImage = mediaType.startsWith('image/');
+        pendingFile = { data, mediaType, name: file.name, isImage };
+
+        // Show preview
+        attachmentPreview.classList.add('visible');
+        attachName.textContent = file.name;
+        if (isImage) {
+          attachThumb.src = dataUrl;
+          attachThumb.style.display = '';
+          attachIcon.style.display = 'none';
+        } else {
+          attachThumb.style.display = 'none';
+          attachIcon.style.display = '';
+          attachIcon.textContent = '📄';
+        }
+        attachBtn.classList.add('has-file');
+      };
+      reader.readAsDataURL(file);
+      fileInput.value = '';
+    });
+
+    attachRemove.addEventListener('click', clearAttachment);
+
+    function clearAttachment() {
+      pendingFile = null;
+      attachmentPreview.classList.remove('visible');
+      attachThumb.src = '';
+      attachBtn.classList.remove('has-file');
+    }
 
     // ── Speaking state ────────────────────────────────────────────────────────
     function startSpeaking() {
@@ -764,6 +892,38 @@
       scrollToBottom();
     }
 
+    function appendImageMessage(role, base64, mediaType, caption) {
+      const thinking = document.getElementById('thinkingMsg');
+      if (thinking) thinking.remove();
+
+      const wrap   = document.createElement('div');
+      const label  = document.createElement('div');
+      const bubble = document.createElement('div');
+
+      wrap.className   = 'message ' + role;
+      label.className  = 'message-label';
+      label.textContent = role === 'user' ? 'You' : 'Shackelford';
+      bubble.className = 'message-bubble';
+      bubble.style.cssText = 'padding:0.4rem;display:flex;flex-direction:column;gap:0.4rem;';
+
+      const img = document.createElement('img');
+      img.src = `data:${mediaType};base64,${base64}`;
+      img.style.cssText = 'max-width:100%;max-height:200px;object-fit:cover;border-radius:2px;display:block;';
+      bubble.appendChild(img);
+
+      if (caption) {
+        const cap = document.createElement('span');
+        cap.style.cssText = 'padding:0.3rem 0.4rem;font-size:0.9rem;';
+        cap.textContent = caption;
+        bubble.appendChild(cap);
+      }
+
+      wrap.appendChild(label);
+      wrap.appendChild(bubble);
+      messagesEl.appendChild(wrap);
+      scrollToBottom();
+    }
+
     function appendThinking() {
       const wrap   = document.createElement('div');
       const bubble = document.createElement('div');
@@ -785,25 +945,35 @@
     // ── Send Message ──────────────────────────────────────────────────────────
     async function sendMessage() {
       const text = inputEl.value.trim();
-      if (!text || isLoading) return;
+      if (!text && !pendingFile || isLoading) return;
 
       inputEl.value = '';
       inputEl.style.height = 'auto';
 
-      appendMessage('user', text);
-      conversationHistory.push({ role: 'user', content: text });
+      // Capture and clear attachment
+      const attachment = pendingFile;
+      clearAttachment();
+
+      // Show user message (with image preview if applicable)
+      if (attachment && attachment.isImage) {
+        appendImageMessage('user', attachment.data, attachment.mediaType, text);
+      } else {
+        appendMessage('user', text || '[File: ' + (attachment ? attachment.name : '') + ']');
+      }
+
+      conversationHistory.push({ role: 'user', content: text || (attachment ? '[attached file: ' + attachment.name + ']' : '') });
 
       setLoading(true);
       appendThinking();
 
       try {
+        const payload = { message: text, history: conversationHistory.slice(-10) };
+        if (attachment) payload.image = { data: attachment.data, mediaType: attachment.mediaType };
+
         const res = await fetch(WORKER_URL + '/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            message: text,
-            history: conversationHistory.slice(-10),
-          }),
+          body: JSON.stringify(payload),
         });
 
         if (!res.ok) {

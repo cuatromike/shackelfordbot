@@ -1,5 +1,4 @@
 const ELEVENLABS_VOICE_ID = 'Bj9UqZbhQsanLzgalpEG';
-const AVATAR_IMAGE_URL = 'https://www.shackelfordbot.com/avatar.png';
 const SYSTEM_PROMPT = 'You are Shackelford, a direct and plain-spoken AI assistant. No emojis. No filler phrases. No MEDIA tags. Answer concisely and helpfully.';
 
 export default {
@@ -8,17 +7,7 @@ export default {
       return new Response(null, { status: 204, headers: corsHeaders() });
     }
     const url = new URL(request.url);
-
-    // POST /chat — returns text + audio + talkId (no polling)
-    if (request.method === 'POST' && url.pathname === '/chat') {
-      return handleChat(request, env);
-    }
-
-    // GET /poll?id=xxx — polls D-ID for video status
-    if (request.method === 'GET' && url.pathname === '/poll') {
-      return handlePoll(url, env);
-    }
-
+    if (request.method === 'POST' && url.pathname === '/chat') return handleChat(request, env);
     return new Response('Not found', { status: 404 });
   },
 };
@@ -29,9 +18,24 @@ async function handleChat(request, env) {
   catch { return jsonError('Invalid JSON', 400); }
 
   const message = (body.message || '').trim();
-  if (!message) return jsonError('No message provided', 400);
   const history = Array.isArray(body.history) ? body.history : [];
-  const messages = history.concat([{ role: 'user', content: message }]);
+  const image   = body.image || null; // { data: base64string, mediaType: 'image/jpeg' | 'image/png' | etc }
+
+  if (!message && !image) return jsonError('No message or image provided', 400);
+
+  // Build the user content block — text + optional image
+  let userContent;
+  if (image && image.data && image.mediaType) {
+    userContent = [
+      { type: 'image', source: { type: 'base64', media_type: image.mediaType, data: image.data } },
+    ];
+    if (message) userContent.push({ type: 'text', text: message });
+    else         userContent.push({ type: 'text', text: 'What do you see in this image?' });
+  } else {
+    userContent = message;
+  }
+
+  const messages = history.concat([{ role: 'user', content: userContent }]);
 
   // 1. Anthropic
   let reply = '';
@@ -39,7 +43,7 @@ async function handleChat(request, env) {
     const ar = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: 'claude-haiku-4-5', max_tokens: 1024, system: SYSTEM_PROMPT, messages: messages }),
+      body: JSON.stringify({ model: 'claude-haiku-4-5', max_tokens: 1024, system: SYSTEM_PROMPT, messages }),
     });
     if (!ar.ok) return jsonError('Anthropic error: ' + await ar.text(), ar.status);
     const ad = await ar.json();
@@ -49,7 +53,7 @@ async function handleChat(request, env) {
   } catch (e) { return jsonError('Anthropic exception: ' + e.message, 502); }
 
   // 2. ElevenLabs
-  let audioBase64 = null, ttsError = null, audioBuffer = null;
+  let audioBase64 = null, ttsError = null;
   try {
     const tr = await fetch('https://api.elevenlabs.io/v1/text-to-speech/' + ELEVENLABS_VOICE_ID, {
       method: 'POST',
@@ -57,70 +61,22 @@ async function handleChat(request, env) {
       body: JSON.stringify({ text: reply, model_id: 'eleven_multilingual_v2', voice_settings: { stability: 0.5, similarity_boost: 0.75 } }),
     });
     if (tr.ok) {
-      audioBuffer = await tr.arrayBuffer();
-      const bytes = new Uint8Array(audioBuffer);
+      const bytes = new Uint8Array(await tr.arrayBuffer());
       const chunk = 8192;
       let bin = '';
-      for (let i = 0; i < bytes.length; i += chunk) {
-        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
-      }
+      for (let i = 0; i < bytes.length; i += chunk) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
       audioBase64 = btoa(bin);
-    } else {
-      ttsError = 'ElevenLabs HTTP ' + tr.status;
-    }
+    } else { ttsError = 'ElevenLabs HTTP ' + tr.status; }
   } catch (e) { ttsError = 'ElevenLabs exception: ' + e.message; }
 
-  // 3. D-ID — submit job only, no polling
-  let talkId = null, didError = null;
-  if (audioBase64 && env.DID_API_KEY) {
-    try {
-      const didAuth = 'Basic ' + btoa(env.DID_API_KEY);
-      const dr = await fetch('https://api.d-id.com/talks', {
-        method: 'POST',
-        headers: { 'Authorization': didAuth, 'Content-Type': 'application/json', 'accept': 'application/json' },
-        body: JSON.stringify({
-          source_url: AVATAR_IMAGE_URL,
-          script: { type: 'audio', audio_url: 'data:audio/mpeg;base64,' + audioBase64 },
-          config: { stitch: true, result_format: 'mp4' },
-        }),
-      });
-      if (dr.ok) {
-        const dd = await dr.json();
-        talkId = dd.id || null;
-      } else {
-        didError = 'D-ID HTTP ' + dr.status + ': ' + await dr.text();
-      }
-    } catch (e) { didError = 'D-ID exception: ' + e.message; }
-  }
-
-  return new Response(JSON.stringify({ reply: reply, audio: audioBase64, talkId: talkId, ttsError: ttsError, didError: didError }), {
-    status: 200,
-    headers: Object.assign({ 'Content-Type': 'application/json' }, corsHeaders()),
+  return new Response(JSON.stringify({ reply, audio: audioBase64, ttsError }), {
+    status: 200, headers: Object.assign({ 'Content-Type': 'application/json' }, corsHeaders()),
   });
-}
-
-async function handlePoll(url, env) {
-  const talkId = url.searchParams.get('id');
-  if (!talkId) return jsonError('Missing id', 400);
-  if (!env.DID_API_KEY) return jsonError('No DID key', 500);
-
-  try {
-    const didAuth = 'Basic ' + btoa(env.DID_API_KEY);
-    const pr = await fetch('https://api.d-id.com/talks/' + talkId, {
-      headers: { 'Authorization': didAuth, 'accept': 'application/json' },
-    });
-    if (!pr.ok) return jsonError('D-ID poll HTTP ' + pr.status, pr.status);
-    const pd = await pr.json();
-    return new Response(JSON.stringify({ status: pd.status, videoUrl: pd.result_url || null, error: pd.error || null }), {
-      status: 200,
-      headers: Object.assign({ 'Content-Type': 'application/json' }, corsHeaders()),
-    });
-  } catch (e) { return jsonError('Poll exception: ' + e.message, 502); }
 }
 
 function corsHeaders() {
   return { 'Access-Control-Allow-Origin': 'https://www.shackelfordbot.com', 'Access-Control-Allow-Methods': 'POST, GET, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type' };
 }
 function jsonError(msg, status) {
-  return new Response(JSON.stringify({ error: msg }), { status: status, headers: Object.assign({ 'Content-Type': 'application/json' }, corsHeaders()) });
+  return new Response(JSON.stringify({ error: msg }), { status, headers: Object.assign({ 'Content-Type': 'application/json' }, corsHeaders()) });
 }
