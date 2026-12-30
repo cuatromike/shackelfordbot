@@ -178,15 +178,44 @@ async function handleChat(request, env) {
     return json({ error: 'Anthropic error: ' + err }, 502);
   }
 
-  const data = await resp.json();
-  const reply = data.content?.[0]?.text || '';
+  const aiData = await resp.json();
+  const reply = aiData.content?.[0]?.text || '';
 
   // Update memory
   if (message) {
     await updateMemory(env, message, reply, memory);
   }
 
-  return json({ reply });
+  // ── ElevenLabs TTS ──────────────────────────────────────────────────────────
+  let audioB64 = null;
+  try {
+    const ttsResp = await fetch(
+      'https://api.elevenlabs.io/v1/text-to-speech/Bj9UqZbhQsanLzgalpEG',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'xi-api-key': env.ELEVENLABS_API_KEY,
+        },
+        body: JSON.stringify({
+          text: reply,
+          model_id: 'eleven_multilingual_v2',
+          voice_settings: { stability: 0.5, similarity_boost: 0.75 },
+        }),
+      }
+    );
+    if (ttsResp.ok) {
+      const audioBuffer = await ttsResp.arrayBuffer();
+      const bytes = new Uint8Array(audioBuffer);
+      let bin = '';
+      for (const b of bytes) bin += String.fromCharCode(b);
+      audioB64 = btoa(bin);
+    }
+  } catch (ttsErr) {
+    // TTS failure is non-fatal — text reply still delivered
+  }
+
+  return json({ reply, audio: audioB64 });
 }
 
 // ── Main handler ─────────────────────────────────────────────────────────────
