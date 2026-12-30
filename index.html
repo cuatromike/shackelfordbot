@@ -290,88 +290,71 @@
       display: flex;
       align-items: center;
       justify-content: center;
+      flex-direction: column;
+      gap: 1.5rem;
     }
-    .avatar-panel-photo {
-      width: 100%;
-      height: 100%;
-      position: absolute;
-      inset: 0;
-      object-fit: cover;
-      object-position: center top;
-      display: block;
-      opacity: 1;
-      transition: opacity 0.4s ease;
-      z-index: 1;
-    }
-    .avatar-panel-photo.hidden { opacity: 0; }
-
-    .avatar-panel-illustration {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      opacity: 0;
-      transition: opacity 0.4s ease;
+    .avatar-name-display {
+      position: relative;
       z-index: 2;
-      background: linear-gradient(180deg, #1a0f07 0%, #2b1708 100%);
+      font-size: clamp(2rem, 5vw, 3.5rem);
+      letter-spacing: 0.25em;
+      text-transform: uppercase;
+      color: var(--cream-dim);
+      font-family: Georgia, serif;
+      text-align: center;
+      opacity: 0.6;
     }
-    .avatar-panel-illustration.visible { opacity: 1; }
-    .avatar-panel-illustration svg {
-      width: 100%;
-      height: 100%;
-      max-width: 420px;
-    }
-
     .avatar-panel::after {
       content: '';
       position: absolute;
       bottom: 0; left: 0; right: 0;
-      height: 160px;
-      background: linear-gradient(to top, rgba(26,15,7,1) 0%, transparent 100%);
+      height: 120px;
+      background: linear-gradient(to top, rgba(26,15,7,0.9) 0%, transparent 100%);
       pointer-events: none;
-      z-index: 4;
+      z-index: 1;
     }
-
-    /* mouth overlay removed */
 
     .speaking-indicator {
-      position: absolute;
-      bottom: 90px;
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 3;
+      position: relative;
+      z-index: 2;
       display: flex;
       align-items: flex-end;
-      gap: 4px;
-      height: 32px;
-      opacity: 0;
-      transition: opacity 0.3s;
+      justify-content: center;
+      gap: 6px;
+      height: 80px;
+      width: 80%;
+      max-width: 320px;
     }
-    .speaking-indicator.active { opacity: 1; }
     .speaking-indicator .bar {
-      width: 4px;
-      border-radius: 2px;
+      flex: 1;
+      max-width: 18px;
+      border-radius: 3px;
+      background: var(--orange-burnt);
+      transform: scaleY(0.08);
+      transform-origin: bottom;
+      transition: transform 0.15s ease, background 0.3s;
+    }
+    .speaking-indicator.active .bar {
       background: var(--orange-glow);
-      animation: none;
+      animation: waveform 0.9s ease-in-out infinite alternate;
     }
-    .speaking-indicator.active .bar { animation: soundwave 0.8s ease-in-out infinite alternate; }
-    .speaking-indicator .bar:nth-child(1) { height: 10px; animation-delay: 0.0s; }
-    .speaking-indicator .bar:nth-child(2) { height: 20px; animation-delay: 0.1s; }
-    .speaking-indicator .bar:nth-child(3) { height: 28px; animation-delay: 0.2s; }
-    .speaking-indicator .bar:nth-child(4) { height: 20px; animation-delay: 0.3s; }
-    .speaking-indicator .bar:nth-child(5) { height: 14px; animation-delay: 0.1s; }
-    .speaking-indicator .bar:nth-child(6) { height: 24px; animation-delay: 0.25s; }
-    .speaking-indicator .bar:nth-child(7) { height: 10px; animation-delay: 0.15s; }
+    .speaking-indicator .bar:nth-child(1)  { animation-delay: 0.00s; }
+    .speaking-indicator .bar:nth-child(2)  { animation-delay: 0.07s; }
+    .speaking-indicator .bar:nth-child(3)  { animation-delay: 0.14s; }
+    .speaking-indicator .bar:nth-child(4)  { animation-delay: 0.21s; }
+    .speaking-indicator .bar:nth-child(5)  { animation-delay: 0.28s; }
+    .speaking-indicator .bar:nth-child(6)  { animation-delay: 0.21s; }
+    .speaking-indicator .bar:nth-child(7)  { animation-delay: 0.14s; }
+    .speaking-indicator .bar:nth-child(8)  { animation-delay: 0.07s; }
+    .speaking-indicator .bar:nth-child(9)  { animation-delay: 0.00s; }
+    .speaking-indicator .bar:nth-child(10) { animation-delay: 0.07s; }
+    .speaking-indicator .bar:nth-child(11) { animation-delay: 0.14s; }
+    .speaking-indicator .bar:nth-child(12) { animation-delay: 0.21s; }
 
-    @keyframes soundwave {
-      from { transform: scaleY(0.3); opacity: 0.5; }
-      to   { transform: scaleY(1.0); opacity: 1; }
+    @keyframes waveform {
+      0%   { transform: scaleY(0.08); }
+      100% { transform: scaleY(1.0); }
     }
-
-    .avatar-name-tag { display: none; }
 
     /* ── Chat Panel (right) — sticky top ── */
     .chat-panel {
@@ -649,127 +632,15 @@
 
     <div class="chat-split">
 
-      <!-- Left: Photo (rest) + SVG Illustration (speaking) -->
+      <!-- Left: Name + waveform bars -->
       <div class="avatar-panel">
-        <img class="avatar-panel-photo" id="avatarPhoto" src="avatar.png" alt="Shackelford" />
-
-        <div class="avatar-panel-illustration" id="avatarIllustration">
-          <!-- Flat illustrated SVG cowboy portrait -->
-          <svg viewBox="0 0 400 580" xmlns="http://www.w3.org/2000/svg">
-            <!-- Background gradient -->
-            <defs>
-              <radialGradient id="bgGrad" cx="50%" cy="40%" r="60%">
-                <stop offset="0%" stop-color="#3d2210"/>
-                <stop offset="100%" stop-color="#1a0f07"/>
-              </radialGradient>
-              <radialGradient id="faceGrad" cx="40%" cy="35%" r="55%">
-                <stop offset="0%" stop-color="#c8845a"/>
-                <stop offset="100%" stop-color="#8b5230"/>
-              </radialGradient>
-            </defs>
-            <rect width="400" height="580" fill="url(#bgGrad)"/>
-
-            <!-- Body / coat -->
-            <path d="M60 580 Q70 420 130 390 L200 405 L270 390 Q330 420 340 580Z" fill="#1e1008"/>
-            <!-- Coat lapels -->
-            <path d="M165 390 L200 360 L235 390 L200 430Z" fill="#8a6540"/>
-            <!-- Shirt collar peek -->
-            <path d="M183 370 L200 355 L217 370 L200 385Z" fill="#d4c4a0"/>
-
-            <!-- Neck -->
-            <rect x="176" y="330" width="48" height="65" rx="6" fill="#a06040"/>
-
-            <!-- Head -->
-            <ellipse cx="200" cy="240" rx="88" ry="100" fill="url(#faceGrad)"/>
-
-            <!-- Ear left -->
-            <ellipse cx="113" cy="248" rx="13" ry="18" fill="#a06040"/>
-            <!-- Ear right -->
-            <ellipse cx="287" cy="248" rx="13" ry="18" fill="#a06040"/>
-
-            <!-- Hat brim -->
-            <ellipse cx="200" cy="162" rx="118" ry="22" fill="#1a0d04"/>
-            <!-- Hat crown -->
-            <path d="M86 162 Q90 60 200 52 Q310 60 314 162Z" fill="#1a0d04"/>
-            <!-- Hat band -->
-            <path d="M87 162 L90 142 L310 142 L313 162Z" fill="#b85c1a"/>
-            <!-- Hat highlight -->
-            <path d="M120 100 Q140 75 200 70 Q180 68 150 90Z" fill="rgba(255,255,255,0.06)"/>
-
-            <!-- Grey temple hair left -->
-            <ellipse cx="118" cy="210" rx="16" ry="30" fill="#999" opacity="0.7"/>
-            <!-- Grey temple hair right -->
-            <ellipse cx="282" cy="210" rx="16" ry="30" fill="#999" opacity="0.7"/>
-
-            <!-- Eyebrow left -->
-            <path d="M140 198 Q165 188 190 196" stroke="#666" stroke-width="5" stroke-linecap="round" fill="none"/>
-            <!-- Eyebrow right -->
-            <path d="M210 196 Q235 188 260 198" stroke="#666" stroke-width="5" stroke-linecap="round" fill="none"/>
-
-            <!-- Eye white left -->
-            <ellipse cx="162" cy="224" rx="20" ry="13" fill="#e8dcc8"/>
-            <!-- Eye white right -->
-            <ellipse cx="238" cy="224" rx="20" ry="13" fill="#e8dcc8"/>
-            <!-- Iris left -->
-            <circle cx="162" cy="225" r="10" fill="#3d2a18"/>
-            <!-- Iris right -->
-            <circle cx="238" cy="225" r="10" fill="#3d2a18"/>
-            <!-- Pupil left -->
-            <circle cx="162" cy="226" r="5" fill="#0a0502"/>
-            <!-- Pupil right -->
-            <circle cx="238" cy="226" r="5" fill="#0a0502"/>
-            <!-- Eye shine left -->
-            <circle cx="166" cy="221" r="3" fill="rgba(255,255,255,0.7)"/>
-            <!-- Eye shine right -->
-            <circle cx="242" cy="221" r="3" fill="rgba(255,255,255,0.7)"/>
-            <!-- Eyelid crease left -->
-            <path d="M143 218 Q162 213 181 218" stroke="#7a4020" stroke-width="1.5" fill="none" opacity="0.5"/>
-            <!-- Eyelid crease right -->
-            <path d="M219 218 Q238 213 257 218" stroke="#7a4020" stroke-width="1.5" fill="none" opacity="0.5"/>
-
-            <!-- Crow's feet left -->
-            <path d="M183 228 L196 232" stroke="#6a3a18" stroke-width="1.2" fill="none"/>
-            <path d="M183 236 L195 240" stroke="#6a3a18" stroke-width="1.2" fill="none"/>
-            <!-- Crow's feet right -->
-            <path d="M217 228 L204 232" stroke="#6a3a18" stroke-width="1.2" fill="none"/>
-            <path d="M217 236 L205 240" stroke="#6a3a18" stroke-width="1.2" fill="none"/>
-
-            <!-- Nose -->
-            <path d="M193 258 L192 282 Q200 290 208 282 L207 258" stroke="#7a3a10" stroke-width="2.5" fill="none" stroke-linecap="round"/>
-
-            <!-- Moustache left -->
-            <ellipse cx="178" cy="302" rx="22" ry="8" fill="#aaa" transform="rotate(-5,178,302)"/>
-            <!-- Moustache right -->
-            <ellipse cx="222" cy="302" rx="22" ry="8" fill="#aaa" transform="rotate(5,222,302)"/>
-
-            <!-- Beard -->
-            <ellipse cx="200" cy="340" rx="62" ry="38" fill="#999"/>
-            <ellipse cx="200" cy="340" rx="62" ry="38" fill="rgba(26,10,2,0.15)"/>
-
-            <!-- MOUTH — animated via JS, id on the group -->
-            <g id="svgMouth">
-              <!-- Closed mouth line (shown when mouthOpen < 0.05) -->
-              <path id="mouthClosed" d="M172 300 Q200 308 228 300" stroke="#1a0a02" stroke-width="2.5" fill="none" stroke-linecap="round"/>
-              <!-- Open mouth (shown when speaking) -->
-              <g id="mouthOpen" style="display:none">
-                <ellipse id="mouthDark" cx="200" cy="302" rx="24" ry="10" fill="#0d0603"/>
-                <ellipse id="mouthTeeth" cx="200" cy="298" rx="20" ry="6" fill="#ddd0b8"/>
-                <!-- Upper lip -->
-                <path d="M176 298 Q188 290 200 292 Q212 290 224 298 Q212 304 200 302 Q188 304 176 298Z" fill="#8a3a1e"/>
-                <!-- Lower lip -->
-                <path id="mouthLower" d="M176 298 Q200 316 224 298 Q212 310 200 312 Q188 310 176 298Z" fill="#9a4525"/>
-              </g>
-            </g>
-
-            <!-- Wrinkle forehead -->
-            <path d="M168 182 Q200 178 232 182" stroke="rgba(80,30,5,0.25)" stroke-width="1.5" fill="none"/>
-
-            <!-- Subtle vignette overlay -->
-            <ellipse cx="200" cy="290" rx="195" ry="275" fill="none" stroke="rgba(0,0,0,0.3)" stroke-width="40"/>
-          </svg>
+        <div class="avatar-name-display">Shackelford</div>
+        <div class="speaking-indicator" id="speakingIndicator">
+          <div class="bar"></div><div class="bar"></div><div class="bar"></div>
+          <div class="bar"></div><div class="bar"></div><div class="bar"></div>
+          <div class="bar"></div><div class="bar"></div><div class="bar"></div>
+          <div class="bar"></div><div class="bar"></div><div class="bar"></div>
         </div>
-
-        <div class="speaking-indicator" id="speakingIndicator"><div class="bar"></div><div class="bar"></div><div class="bar"></div><div class="bar"></div><div class="bar"></div><div class="bar"></div><div class="bar"></div></div>
       </div>
 
       <!-- Right: Chat -->
@@ -817,71 +688,26 @@
     let audioCtx = null, animFrameId = null;
 
     // ── DOM refs ──────────────────────────────────────────────────────────────
-    const messagesEl         = document.getElementById('chatMessages');
-    const inputEl            = document.getElementById('chatInput');
-    const sendBtn            = document.getElementById('sendBtn');
-    const statusDot          = document.getElementById('statusDot');
-    const statusLabel        = document.getElementById('statusLabel');
-    const speakingIndicator  = document.getElementById('speakingIndicator');
-    const avatarPhoto        = document.getElementById('avatarPhoto');
-    const avatarIllustration = document.getElementById('avatarIllustration');
-    const mouthClosedEl      = document.getElementById('mouthClosed');
-    const mouthOpenEl        = document.getElementById('mouthOpen');
-    const mouthDarkEl        = document.getElementById('mouthDark');
-    const mouthTeethEl       = document.getElementById('mouthTeeth');
-    const mouthLowerEl       = document.getElementById('mouthLower');
+    const messagesEl        = document.getElementById('chatMessages');
+    const inputEl           = document.getElementById('chatInput');
+    const sendBtn           = document.getElementById('sendBtn');
+    const statusDot         = document.getElementById('statusDot');
+    const statusLabel       = document.getElementById('statusLabel');
+    const speakingIndicator = document.getElementById('speakingIndicator');
 
     // ── Speaking state ────────────────────────────────────────────────────────
-    function startSpeaking(analyser) {
-      // Cross-fade: hide photo, show illustration
-      avatarPhoto.classList.add('hidden');
-      avatarIllustration.classList.add('visible');
+    function startSpeaking() {
       speakingIndicator.classList.add('active');
-
-      const data = new Uint8Array(analyser.frequencyBinCount);
-
-      function animateMouth() {
-        animFrameId = requestAnimationFrame(animateMouth);
-        analyser.getByteFrequencyData(data);
-        // Average voice frequency bins (roughly 85–1000 Hz range)
-        let sum = 0;
-        for (let i = 1; i < 12; i++) sum += data[i];
-        const level = Math.min(1, (sum / 11 / 255) * 3.0);
-
-        if (level < 0.05) {
-          mouthClosedEl.style.display = '';
-          mouthOpenEl.style.display = 'none';
-        } else {
-          mouthClosedEl.style.display = 'none';
-          mouthOpenEl.style.display = '';
-          // Scale the dark cavity and lower lip by amplitude
-          const ry = Math.max(3, level * 14);
-          mouthDarkEl.setAttribute('ry', ry);
-          mouthTeethEl.setAttribute('ry', Math.max(2, ry * 0.4));
-          const lowerD = `M176 298 Q200 ${298 + ry * 2.2} 224 298 Q212 ${298 + ry * 1.4} 200 ${300 + ry * 1.6} Q188 ${298 + ry * 1.4} 176 298Z`;
-          mouthLowerEl.setAttribute('d', lowerD);
-        }
-      }
-      animateMouth();
     }
 
     function stopSpeaking() {
       if (animFrameId) { cancelAnimationFrame(animFrameId); animFrameId = null; }
-      // Reset mouth to closed
-      mouthClosedEl.style.display = '';
-      mouthOpenEl.style.display = 'none';
-      // Cross-fade back: show photo, hide illustration
-      avatarIllustration.classList.remove('visible');
-      avatarPhoto.classList.remove('hidden');
       speakingIndicator.classList.remove('active');
     }
 
     function setSpeaking(state) {
       if (!state) stopSpeaking();
-      // startSpeaking called separately with analyser ref
     }
-
-    // ── Auto-resize textarea ──────────────────────────────────────────────────
 
     // ── Auto-resize textarea ──────────────────────────────────────────────────
     inputEl.addEventListener('input', function () {
@@ -1006,12 +832,9 @@
             const decoded  = await audioCtx.decodeAudioData(arrayBuf);
             const source   = audioCtx.createBufferSource();
             source.buffer  = decoded;
-            const analyser = audioCtx.createAnalyser();
-            analyser.fftSize = 256;
-            source.connect(analyser);
-            analyser.connect(audioCtx.destination);
+            source.connect(audioCtx.destination);
             source.start(0);
-            startSpeaking(analyser);
+            startSpeaking();
             source.onended = () => { setSpeaking(false); };
           } catch (audioErr) {
             console.error('Audio playback error:', audioErr);
