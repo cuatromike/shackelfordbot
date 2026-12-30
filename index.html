@@ -281,32 +281,33 @@
       border-top: 1px solid var(--border);
     }
 
-    /* ── Avatar Panel (left) — full-height photo ── */
+    /* ── Avatar Panel (left) — waveform visualizer ── */
     .avatar-panel {
       position: relative;
       overflow: hidden;
       background: var(--brown-deepest);
       min-height: calc(100vh - 160px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
     }
-    .avatar-photo {
-      position: absolute;
-      inset: 0;
+    #waveCanvas {
       width: 100%;
       height: 100%;
-      object-fit: cover;
-      object-position: center top;
+      position: absolute;
+      inset: 0;
       display: block;
     }
     .avatar-panel::after {
       content: '';
       position: absolute;
       bottom: 0; left: 0; right: 0;
-      height: 180px;
-      background: linear-gradient(to top, rgba(26,15,7,0.95) 0%, transparent 100%);
+      height: 120px;
+      background: linear-gradient(to top, rgba(26,15,7,0.9) 0%, transparent 100%);
       pointer-events: none;
       z-index: 1;
     }
-    /* Canvas hidden — mouth animation done via photo warp */
     .avatar-canvas-wrap { display: none; }
     #avatarCanvas { display: none; }
     .avatar-outer-ring, .avatar-outer-ring-2 { display: none; }
@@ -625,13 +626,10 @@
 
     <div class="chat-split">
 
-      <!-- Left: Talking Avatar -->
+      <!-- Left: Waveform Visualizer -->
       <div class="avatar-panel">
-        <!-- Static photo — shown by default, hidden when video plays -->
-        <img src="avatar.png" alt="Shackelford" class="avatar-photo" id="avatarPhoto" />
-        <!-- D-ID talking video — shown when available -->
-        <video id="avatarVideo" class="avatar-photo" style="display:none" autoplay playsinline></video>
-        <!-- Canvas kept for JS compat, hidden -->
+        <canvas id="waveCanvas"></canvas>
+        <!-- Hidden legacy elements for JS compat -->
         <canvas id="avatarCanvas" width="4" height="4" style="display:none"></canvas>
         <div class="speaking-indicator" id="speakingIndicator" style="display:none"><div class="bar"></div><div class="bar"></div><div class="bar"></div></div>
       </div>
@@ -683,246 +681,120 @@
     let mouthTimer     = null;
 
     // ── DOM refs ──────────────────────────────────────────────────────────────
-    const messagesEl       = document.getElementById('chatMessages');
-    const inputEl          = document.getElementById('chatInput');
-    const sendBtn          = document.getElementById('sendBtn');
-    const statusDot        = document.getElementById('statusDot');
-    const statusLabel      = document.getElementById('statusLabel');
+    const messagesEl        = document.getElementById('chatMessages');
+    const inputEl           = document.getElementById('chatInput');
+    const sendBtn           = document.getElementById('sendBtn');
+    const statusDot         = document.getElementById('statusDot');
+    const statusLabel       = document.getElementById('statusLabel');
     const speakingIndicator = document.getElementById('speakingIndicator');
-    const avatarStatus     = document.getElementById('avatarStatus');
-    const canvas           = document.getElementById('avatarCanvas');
-    const ctx              = canvas.getContext('2d');
-    const avatarPhoto      = document.getElementById('avatarPhoto');
-    const avatarVideo      = document.getElementById('avatarVideo');
+    const avatarStatus      = document.getElementById('avatarStatus');
+    const waveCanvas        = document.getElementById('waveCanvas');
+    const waveCtx           = waveCanvas.getContext('2d');
 
-    // ── Avatar Renderer ───────────────────────────────────────────────────────
-    // Draws a stylised portrait: dark warm background, silhouette with
-    // an animated mouth that opens/closes while speaking.
+    // ── Waveform Visualizer ───────────────────────────────────────────────────
+    let audioCtx = null, analyser = null, animFrameId = null;
+    let isSpeaking = false;
 
-    function drawAvatar(mouthOpen) {
-      const W = canvas.width;
-      const H = canvas.height;
-      const cx = W / 2;
-      const cy = H / 2;
+    function resizeWaveCanvas() {
+      waveCanvas.width  = waveCanvas.offsetWidth;
+      waveCanvas.height = waveCanvas.offsetHeight;
+    }
+    resizeWaveCanvas();
+    window.addEventListener('resize', resizeWaveCanvas);
 
-      ctx.clearRect(0, 0, W, H);
+    function drawIdle() {
+      const W = waveCanvas.width, H = waveCanvas.height;
+      waveCtx.clearRect(0, 0, W, H);
 
-      // Background gradient inside circle
-      const bg = ctx.createRadialGradient(cx * 0.85, cy * 0.75, 10, cx, cy, W * 0.55);
-      bg.addColorStop(0, '#5c3317');
-      bg.addColorStop(1, '#1a0f07');
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(cx, cy, W * 0.5 - 1, 0, Math.PI * 2);
-      ctx.clip();
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, W, H);
+      // Dark background
+      waveCtx.fillStyle = '#1a0f07';
+      waveCtx.fillRect(0, 0, W, H);
 
-      // Subtle vignette
-      const vig = ctx.createRadialGradient(cx, cy, W * 0.25, cx, cy, W * 0.5);
-      vig.addColorStop(0, 'rgba(0,0,0,0)');
-      vig.addColorStop(1, 'rgba(0,0,0,0.45)');
-      ctx.fillStyle = vig;
-      ctx.fillRect(0, 0, W, H);
+      // Subtle center line
+      const cx = W / 2, cy = H / 2;
+      waveCtx.strokeStyle = 'rgba(184,92,26,0.15)';
+      waveCtx.lineWidth = 1;
+      waveCtx.beginPath();
+      waveCtx.moveTo(0, cy);
+      waveCtx.lineTo(W, cy);
+      waveCtx.stroke();
 
-      // ── Body / Shoulders ──
-      ctx.beginPath();
-      ctx.ellipse(cx, H * 0.92, W * 0.38, H * 0.22, 0, 0, Math.PI * 2);
-      ctx.fillStyle = '#1e1008';
-      ctx.fill();
-
-      // Suit/jacket shape
-      ctx.beginPath();
-      ctx.moveTo(cx - W * 0.32, H);
-      ctx.quadraticCurveTo(cx - W * 0.28, H * 0.72, cx - W * 0.1, H * 0.68);
-      ctx.lineTo(cx, H * 0.70);
-      ctx.lineTo(cx + W * 0.1, H * 0.68);
-      ctx.quadraticCurveTo(cx + W * 0.28, H * 0.72, cx + W * 0.32, H);
-      ctx.closePath();
-      ctx.fillStyle = '#1a0d06';
-      ctx.fill();
-
-      // Shirt/collar highlight
-      ctx.beginPath();
-      ctx.moveTo(cx - W * 0.07, H * 0.68);
-      ctx.lineTo(cx, H * 0.63);
-      ctx.lineTo(cx + W * 0.07, H * 0.68);
-      ctx.fillStyle = '#c9b89a';
-      ctx.fill();
-
-      // ── Neck ──
-      ctx.beginPath();
-      ctx.roundRect(cx - W * 0.07, H * 0.56, W * 0.14, H * 0.14, 4);
-      ctx.fillStyle = '#7a4e2e';
-      ctx.fill();
-
-      // ── Head ──
-      ctx.beginPath();
-      ctx.ellipse(cx, H * 0.42, W * 0.26, H * 0.28, 0, 0, Math.PI * 2);
-      ctx.fillStyle = '#7a4e2e';
-      ctx.fill();
-
-      // Face shading (highlight on forehead/cheek)
-      const faceHighlight = ctx.createRadialGradient(cx - W * 0.06, H * 0.33, 2, cx, H * 0.4, W * 0.22);
-      faceHighlight.addColorStop(0, 'rgba(200,150,100,0.18)');
-      faceHighlight.addColorStop(1, 'rgba(0,0,0,0.2)');
-      ctx.beginPath();
-      ctx.ellipse(cx, H * 0.42, W * 0.26, H * 0.28, 0, 0, Math.PI * 2);
-      ctx.fillStyle = faceHighlight;
-      ctx.fill();
-
-      // ── Hair ──
-      ctx.beginPath();
-      ctx.ellipse(cx, H * 0.24, W * 0.24, H * 0.14, 0, Math.PI, Math.PI * 2);
-      ctx.fillStyle = '#1e0e04';
-      ctx.fill();
-
-      // Side hair / temples
-      ctx.beginPath();
-      ctx.ellipse(cx - W * 0.23, H * 0.37, W * 0.06, H * 0.1, -0.3, 0, Math.PI * 2);
-      ctx.fillStyle = '#1e0e04';
-      ctx.fill();
-      ctx.beginPath();
-      ctx.ellipse(cx + W * 0.23, H * 0.37, W * 0.06, H * 0.1, 0.3, 0, Math.PI * 2);
-      ctx.fillStyle = '#1e0e04';
-      ctx.fill();
-
-      // ── Eyebrows ──
-      ctx.strokeStyle = '#1a0a02';
-      ctx.lineWidth = 4;
-      ctx.lineCap = 'round';
-
-      ctx.beginPath();
-      ctx.moveTo(cx - W * 0.16, H * 0.355);
-      ctx.quadraticCurveTo(cx - W * 0.09, H * 0.33, cx - W * 0.03, H * 0.345);
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.moveTo(cx + W * 0.03, H * 0.345);
-      ctx.quadraticCurveTo(cx + W * 0.09, H * 0.33, cx + W * 0.16, H * 0.355);
-      ctx.stroke();
-
-      // ── Eyes ──
-      // Eye whites
-      ctx.fillStyle = '#f0e6d0';
-      ctx.beginPath();
-      ctx.ellipse(cx - W * 0.1, H * 0.395, W * 0.055, H * 0.038, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.ellipse(cx + W * 0.1, H * 0.395, W * 0.055, H * 0.038, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Irises
-      ctx.fillStyle = '#3d2a18';
-      ctx.beginPath();
-      ctx.arc(cx - W * 0.1, H * 0.395, W * 0.032, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(cx + W * 0.1, H * 0.395, W * 0.032, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Pupils
-      ctx.fillStyle = '#0a0502';
-      ctx.beginPath();
-      ctx.arc(cx - W * 0.1, H * 0.397, W * 0.016, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(cx + W * 0.1, H * 0.397, W * 0.016, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Eye shine
-      ctx.fillStyle = 'rgba(255,255,255,0.7)';
-      ctx.beginPath();
-      ctx.arc(cx - W * 0.093, H * 0.387, W * 0.007, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(cx + W * 0.107, H * 0.387, W * 0.007, 0, Math.PI * 2);
-      ctx.fill();
-
-      // ── Nose ──
-      ctx.strokeStyle = 'rgba(26,10,2,0.5)';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(cx - W * 0.025, H * 0.43);
-      ctx.lineTo(cx - W * 0.025, H * 0.465);
-      ctx.quadraticCurveTo(cx, H * 0.478, cx + W * 0.025, H * 0.465);
-      ctx.lineTo(cx + W * 0.025, H * 0.43);
-      ctx.stroke();
-
-      // ── Mouth ── (animated)
-      const mouthY  = H * 0.512;
-      const mouthW  = W * 0.13;
-      const openH   = H * 0.055 * mouthOpen;  // how tall the gap is
-
-      if (mouthOpen < 0.05) {
-        // Closed — simple curved line (slight smile)
-        ctx.strokeStyle = '#1a0a02';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.moveTo(cx - mouthW, mouthY);
-        ctx.quadraticCurveTo(cx, mouthY + H * 0.012, cx + mouthW, mouthY);
-        ctx.stroke();
-      } else {
-        // Open — upper lip, lower lip, inner darkness
-        // Inner mouth (dark cavity)
-        ctx.beginPath();
-        ctx.ellipse(cx, mouthY + openH * 0.4, mouthW * 0.85, openH * 0.7, 0, 0, Math.PI * 2);
-        ctx.fillStyle = '#0d0603';
-        ctx.fill();
-
-        // Teeth
-        ctx.beginPath();
-        ctx.ellipse(cx, mouthY + openH * 0.15, mouthW * 0.7, openH * 0.4, 0, 0, Math.PI * 2);
-        ctx.fillStyle = '#e8dcc8';
-        ctx.fill();
-
-        // Upper lip
-        ctx.beginPath();
-        ctx.moveTo(cx - mouthW, mouthY);
-        ctx.quadraticCurveTo(cx - mouthW * 0.4, mouthY - H * 0.02, cx, mouthY - H * 0.015);
-        ctx.quadraticCurveTo(cx + mouthW * 0.4, mouthY - H * 0.02, cx + mouthW, mouthY);
-        ctx.quadraticCurveTo(cx, mouthY + openH * 0.15, cx - mouthW, mouthY);
-        ctx.fillStyle = '#7a3a1e';
-        ctx.fill();
-
-        // Lower lip
-        ctx.beginPath();
-        ctx.moveTo(cx - mouthW, mouthY);
-        ctx.quadraticCurveTo(cx, mouthY + openH * 2.0, cx + mouthW, mouthY);
-        ctx.quadraticCurveTo(cx, mouthY + openH * 1.4, cx - mouthW, mouthY);
-        ctx.fillStyle = '#8a4525';
-        ctx.fill();
-      }
-
-      // ── Ear ──
-      ctx.fillStyle = '#6e4428';
-      ctx.beginPath();
-      ctx.ellipse(cx - W * 0.255, H * 0.42, W * 0.04, H * 0.06, 0.1, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.ellipse(cx + W * 0.255, H * 0.42, W * 0.04, H * 0.06, -0.1, 0, Math.PI * 2);
-      ctx.fill();
-
-      // ── Stubble / beard shadow ──
-      ctx.fillStyle = 'rgba(26,10,2,0.18)';
-      ctx.beginPath();
-      ctx.ellipse(cx, H * 0.505, W * 0.19, H * 0.08, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.restore();
+      // "S H A C K E L F O R D" text
+      waveCtx.fillStyle = 'rgba(184,92,26,0.18)';
+      waveCtx.font = 'bold ' + Math.floor(W * 0.055) + 'px Georgia, serif';
+      waveCtx.textAlign = 'center';
+      waveCtx.letterSpacing = '0.3em';
+      waveCtx.fillText('SHACKELFORD', cx, cy + 4);
     }
 
-    // ── Mouth animation loop ──────────────────────────────────────────────────
-    let rafId = null;
-    // Mouth animation uses CSS on .mouth-overlay — canvas loop disabled
-    function animateMouth() {} // no-op
+    function drawWave(dataArray, bufferLength) {
+      const W = waveCanvas.width, H = waveCanvas.height;
+      waveCtx.clearRect(0, 0, W, H);
+
+      // Background
+      waveCtx.fillStyle = '#1a0f07';
+      waveCtx.fillRect(0, 0, W, H);
+
+      // Frequency bars
+      const barCount = Math.min(bufferLength, 80);
+      const barW = (W / barCount) * 0.7;
+      const gap   = (W / barCount) * 0.3;
+      const cx = W / 2, cy = H / 2;
+
+      for (let i = 0; i < barCount; i++) {
+        const val = dataArray[i] / 255;
+        const barH = val * H * 0.75;
+        const x = (i / barCount) * W + gap / 2;
+
+        // Gradient from burnt orange at peak to dim at base
+        const grad = waveCtx.createLinearGradient(0, cy - barH / 2, 0, cy + barH / 2);
+        grad.addColorStop(0,   'rgba(232,146,62,' + (0.4 + val * 0.6) + ')');
+        grad.addColorStop(0.5, 'rgba(184,92,26,'  + (0.6 + val * 0.4) + ')');
+        grad.addColorStop(1,   'rgba(232,146,62,' + (0.4 + val * 0.6) + ')');
+
+        waveCtx.fillStyle = grad;
+        waveCtx.beginPath();
+        waveCtx.roundRect(x, cy - barH / 2, barW, barH, 2);
+        waveCtx.fill();
+      }
+
+      // Glow overlay
+      const glow = waveCtx.createRadialGradient(cx, cy, 0, cx, cy, W * 0.5);
+      glow.addColorStop(0, 'rgba(184,92,26,0.08)');
+      glow.addColorStop(1, 'rgba(0,0,0,0)');
+      waveCtx.fillStyle = glow;
+      waveCtx.fillRect(0, 0, W, H);
+    }
+
+    function startVisualizer(source) {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+      analyser.connect(audioCtx.destination);
+
+      const bufferLength = analyser.frequencyBinCount;
+      const dataArray = new Uint8Array(bufferLength);
+
+      function loop() {
+        animFrameId = requestAnimationFrame(loop);
+        analyser.getByteFrequencyData(dataArray);
+        drawWave(dataArray, bufferLength);
+      }
+      loop();
+    }
+
+    function stopVisualizer() {
+      if (animFrameId) { cancelAnimationFrame(animFrameId); animFrameId = null; }
+      drawIdle();
+    }
+
+    // Draw idle state on load
+    drawIdle();
 
     function setSpeaking(state) {
       isSpeaking = state;
-      speakingIndicator.classList.toggle('active', state);
       if (avatarStatus) avatarStatus.textContent = state ? 'Speaking...' : 'Ready';
-      const overlay = document.getElementById('mouthOverlay');
-      if (overlay) overlay.classList.toggle('speaking', state);
     }
 
     // ── Auto-resize textarea ──────────────────────────────────────────────────
@@ -1035,68 +907,48 @@
         conversationHistory.push({ role: 'assistant', content: reply });
         appendMessage('bot', reply);
 
-        // ── Wait for D-ID video (audio is baked in), no pre-audio ────────────
-        let currentAudio = null;
+        // ── Play audio + drive waveform visualizer ────────────────────────────
+        if (data.audio) {
+          try {
+            const audioBytes = atob(data.audio);
+            const audioArray = new Uint8Array(audioBytes.length);
+            for (let i = 0; i < audioBytes.length; i++) audioArray[i] = audioBytes.charCodeAt(i);
+            const blob     = new Blob([audioArray], { type: 'audio/mpeg' });
+            const audioUrl = URL.createObjectURL(blob);
 
-        function playVideo(videoUrl) {
-          if (currentAudio) {
-            currentAudio.pause();
-            currentAudio.currentTime = 0;
-            currentAudio = null;
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            const arrayBuf = await blob.arrayBuffer();
+            const decoded  = await audioCtx.decodeAudioData(arrayBuf);
+            const source   = audioCtx.createBufferSource();
+            source.buffer  = decoded;
+            startVisualizer(source);
+            source.start(0);
+            setSpeaking(true);
+            source.onended = () => { setSpeaking(false); stopVisualizer(); };
+          } catch (audioErr) {
+            console.error('Audio playback error:', audioErr);
+            // Fallback: plain Audio element
+            const audio = new Audio();
+            const audioBytes = atob(data.audio);
+            const audioArray = new Uint8Array(audioBytes.length);
+            for (let i = 0; i < audioBytes.length; i++) audioArray[i] = audioBytes.charCodeAt(i);
+            audio.src = URL.createObjectURL(new Blob([audioArray], { type: 'audio/mpeg' }));
+            audio.addEventListener('play',  () => setSpeaking(true));
+            audio.addEventListener('ended', () => setSpeaking(false));
+            audio.play().catch(() => {
+              const bubbles    = messagesEl.querySelectorAll('.message.bot .message-bubble');
+              const lastBubble = bubbles[bubbles.length - 1];
+              if (lastBubble) {
+                const playBtn = document.createElement('button');
+                playBtn.textContent = '▶ Play voice';
+                playBtn.style.cssText = 'display:block;margin-top:8px;background:#8B6914;color:#f5e6c8;border:none;padding:4px 12px;cursor:pointer;font-family:inherit;font-size:0.85em;';
+                playBtn.onclick = () => { audio.play(); playBtn.remove(); };
+                lastBubble.appendChild(playBtn);
+              }
+            });
           }
-          avatarPhoto.style.display = 'none';
-          avatarVideo.style.display = 'block';
-          avatarVideo.src = videoUrl;
-          setSpeaking(true);
-          avatarVideo.addEventListener('ended', () => {
-            avatarVideo.style.display = 'none';
-            avatarPhoto.style.display = 'block';
-            setSpeaking(false);
-          }, { once: true });
-          avatarVideo.play().catch(() => {
-            // Autoplay blocked — show play button on latest message
-            const bubbles    = messagesEl.querySelectorAll('.message.bot .message-bubble');
-            const lastBubble = bubbles[bubbles.length - 1];
-            if (lastBubble) {
-              const playBtn = document.createElement('button');
-              playBtn.textContent = '▶ Play response';
-              playBtn.style.cssText = 'display:block;margin-top:8px;background:#8B6914;color:#f5e6c8;border:none;padding:4px 12px;cursor:pointer;font-family:inherit;font-size:0.85em;';
-              playBtn.onclick = () => { avatarVideo.play(); playBtn.remove(); };
-              lastBubble.appendChild(playBtn);
-            }
-          });
         }
 
-        // No pre-audio — wait for D-ID video
-        // Show "Preparing video..." in status bar while polling
-        if (data.talkId) statusLabel.textContent = 'Shackelford — Preparing video...';
-
-        // Poll for D-ID video in the background
-        if (data.talkId) {
-          (async function pollVideo(talkId) {
-            for (let i = 0; i < 20; i++) {
-              await new Promise(function(r) { setTimeout(r, 2000); });
-              try {
-                const pr = await fetch(WORKER_URL + '/poll?id=' + talkId);
-                if (pr.ok) {
-                  const pd = await pr.json();
-                  console.log('D-ID poll:', pd.status, pd.videoUrl || '');
-                  if (pd.status === 'done' && pd.videoUrl) {
-                    playVideo(pd.videoUrl);
-                    return;
-                  }
-                  if (pd.status === 'error') {
-                    console.warn('D-ID render error:', pd.error);
-                    return;
-                  }
-                }
-              } catch (e) { console.warn('Poll error:', e); }
-            }
-            console.warn('D-ID polling timed out');
-          })(data.talkId);
-        }
-
-        if (data.didError) console.warn('D-ID submit error:', data.didError);
         if (data.ttsError) console.warn('TTS error:', data.ttsError);
 
       } catch (err) {
