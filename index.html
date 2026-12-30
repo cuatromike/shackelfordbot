@@ -495,6 +495,7 @@
       gap: 0.6rem;
       background: rgba(0,0,0,0.2);
       flex-shrink: 0;
+      position: relative;
     }
     .chat-input-row {
       display: flex;
@@ -564,6 +565,23 @@
       flex-shrink: 0;
     }
     .attachment-remove:hover { color: var(--cream); }
+    .chat-input-area.drag-over {
+      border-top-color: var(--orange-burnt);
+      background: rgba(184,92,26,0.08);
+    }
+    .chat-input-area.drag-over::before {
+      content: 'Drop file here';
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.9rem;
+      letter-spacing: 0.15em;
+      color: var(--orange-light);
+      pointer-events: none;
+      z-index: 10;
+    }
     .chat-input {
       flex: 1;
       background: rgba(255,255,255,0.05);
@@ -788,6 +806,39 @@
     fileInput.addEventListener('change', () => {
       const file = fileInput.files[0];
       if (!file) return;
+      loadFile(file);
+      fileInput.value = '';
+    });
+
+    attachRemove.addEventListener('click', clearAttachment);
+
+    // ── Drag and drop ─────────────────────────────────────────────────────────
+    const inputArea = document.querySelector('.chat-input-area');
+
+    inputArea.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      inputArea.classList.add('drag-over');
+    });
+    inputArea.addEventListener('dragleave', (e) => {
+      if (!inputArea.contains(e.relatedTarget)) inputArea.classList.remove('drag-over');
+    });
+    inputArea.addEventListener('drop', (e) => {
+      e.preventDefault();
+      inputArea.classList.remove('drag-over');
+      const file = e.dataTransfer.files[0];
+      if (file) loadFile(file);
+    });
+
+    // Also allow paste of images (Ctrl+V / Cmd+V)
+    inputEl.addEventListener('paste', (e) => {
+      const item = Array.from(e.clipboardData.items).find(i => i.kind === 'file');
+      if (item) {
+        e.preventDefault();
+        loadFile(item.getAsFile());
+      }
+    });
+
+    function loadFile(file) {
       const reader = new FileReader();
       reader.onload = (e) => {
         const dataUrl = e.target.result;
@@ -795,8 +846,6 @@
         const mediaType = header.match(/:(.*?);/)[1];
         const isImage = mediaType.startsWith('image/');
         pendingFile = { data, mediaType, name: file.name, isImage };
-
-        // Show preview
         attachmentPreview.classList.add('visible');
         attachName.textContent = file.name;
         if (isImage) {
@@ -811,11 +860,7 @@
         attachBtn.classList.add('has-file');
       };
       reader.readAsDataURL(file);
-      fileInput.value = '';
-    });
-
-    attachRemove.addEventListener('click', clearAttachment);
-
+    }
     function clearAttachment() {
       pendingFile = null;
       attachmentPreview.classList.remove('visible');
