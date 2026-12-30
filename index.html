@@ -281,18 +281,17 @@
       border-top: 1px solid var(--border);
     }
 
-    /* ── Avatar Panel (left) — waveform visualizer ── */
+    /* ── Avatar Panel (left) — illustrated portrait canvas ── */
     .avatar-panel {
       position: relative;
       overflow: hidden;
       background: var(--brown-deepest);
       min-height: calc(100vh - 160px);
       display: flex;
-      flex-direction: column;
       align-items: center;
       justify-content: center;
     }
-    #waveCanvas {
+    #portraitCanvas {
       width: 100%;
       height: 100%;
       position: absolute;
@@ -310,6 +309,7 @@
     }
     .avatar-canvas-wrap { display: none; }
     #avatarCanvas { display: none; }
+    #waveCanvas { display: none; }
     .avatar-outer-ring, .avatar-outer-ring-2 { display: none; }
 
     /* mouth overlay removed */
@@ -626,10 +626,9 @@
 
     <div class="chat-split">
 
-      <!-- Left: Waveform Visualizer -->
+      <!-- Left: Illustrated Portrait -->
       <div class="avatar-panel">
-        <canvas id="waveCanvas"></canvas>
-        <!-- Hidden legacy elements for JS compat -->
+        <canvas id="portraitCanvas"></canvas>
         <canvas id="avatarCanvas" width="4" height="4" style="display:none"></canvas>
         <div class="speaking-indicator" id="speakingIndicator" style="display:none"><div class="bar"></div><div class="bar"></div><div class="bar"></div></div>
       </div>
@@ -688,114 +687,295 @@
     const statusLabel       = document.getElementById('statusLabel');
     const speakingIndicator = document.getElementById('speakingIndicator');
     const avatarStatus      = document.getElementById('avatarStatus');
-    const waveCanvas        = document.getElementById('waveCanvas');
-    const waveCtx           = waveCanvas.getContext('2d');
+    const portraitCanvas    = document.getElementById('portraitCanvas');
+    const pc                = portraitCanvas.getContext('2d');
 
-    // ── Waveform Visualizer ───────────────────────────────────────────────────
-    let audioCtx = null, analyser = null, animFrameId = null;
+    // ── Portrait Renderer ─────────────────────────────────────────────────────
     let isSpeaking = false;
+    let mouthOpen  = 0;   // 0 = closed, 1 = fully open
+    let audioCtx = null, analyser = null, animFrameId = null;
 
-    function resizeWaveCanvas() {
-      waveCanvas.width  = waveCanvas.offsetWidth;
-      waveCanvas.height = waveCanvas.offsetHeight;
+    function resizeCanvas() {
+      portraitCanvas.width  = portraitCanvas.offsetWidth;
+      portraitCanvas.height = portraitCanvas.offsetHeight;
+      drawPortrait(mouthOpen);
     }
-    resizeWaveCanvas();
-    window.addEventListener('resize', resizeWaveCanvas);
+    window.addEventListener('resize', resizeCanvas);
 
-    function drawIdle() {
-      const W = waveCanvas.width, H = waveCanvas.height;
-      waveCtx.clearRect(0, 0, W, H);
-
-      // Dark background
-      waveCtx.fillStyle = '#1a0f07';
-      waveCtx.fillRect(0, 0, W, H);
-
-      // Subtle center line
+    function drawPortrait(mouth) {
+      const W = portraitCanvas.width  || portraitCanvas.offsetWidth  || 400;
+      const H = portraitCanvas.height || portraitCanvas.offsetHeight || 600;
       const cx = W / 2, cy = H / 2;
-      waveCtx.strokeStyle = 'rgba(184,92,26,0.15)';
-      waveCtx.lineWidth = 1;
-      waveCtx.beginPath();
-      waveCtx.moveTo(0, cy);
-      waveCtx.lineTo(W, cy);
-      waveCtx.stroke();
+      pc.clearRect(0, 0, W, H);
 
-      // "S H A C K E L F O R D" text
-      waveCtx.fillStyle = 'rgba(184,92,26,0.18)';
-      waveCtx.font = 'bold ' + Math.floor(W * 0.055) + 'px Georgia, serif';
-      waveCtx.textAlign = 'center';
-      waveCtx.letterSpacing = '0.3em';
-      waveCtx.fillText('SHACKELFORD', cx, cy + 4);
-    }
+      // ── Background ──
+      const bg = pc.createLinearGradient(0, 0, 0, H);
+      bg.addColorStop(0, '#1a0f07');
+      bg.addColorStop(1, '#2b1708');
+      pc.fillStyle = bg;
+      pc.fillRect(0, 0, W, H);
 
-    function drawWave(dataArray, bufferLength) {
-      const W = waveCanvas.width, H = waveCanvas.height;
-      waveCtx.clearRect(0, 0, W, H);
+      // ── Body / Shoulders ──
+      pc.beginPath();
+      pc.moveTo(cx - W * 0.42, H);
+      pc.quadraticCurveTo(cx - W * 0.38, H * 0.72, cx - W * 0.12, H * 0.68);
+      pc.lineTo(cx, H * 0.70);
+      pc.lineTo(cx + W * 0.12, H * 0.68);
+      pc.quadraticCurveTo(cx + W * 0.38, H * 0.72, cx + W * 0.42, H);
+      pc.closePath();
+      pc.fillStyle = '#1a0d06';
+      pc.fill();
 
-      // Background
-      waveCtx.fillStyle = '#1a0f07';
-      waveCtx.fillRect(0, 0, W, H);
+      // Shirt/collar
+      pc.beginPath();
+      pc.moveTo(cx - W * 0.08, H * 0.68);
+      pc.lineTo(cx, H * 0.63);
+      pc.lineTo(cx + W * 0.08, H * 0.68);
+      pc.fillStyle = '#c9b89a';
+      pc.fill();
 
-      // Frequency bars
-      const barCount = Math.min(bufferLength, 80);
-      const barW = (W / barCount) * 0.7;
-      const gap   = (W / barCount) * 0.3;
-      const cx = W / 2, cy = H / 2;
+      // ── Neck ──
+      pc.beginPath();
+      pc.roundRect(cx - W * 0.07, H * 0.56, W * 0.14, H * 0.14, 4);
+      pc.fillStyle = '#7a4e2e';
+      pc.fill();
 
-      for (let i = 0; i < barCount; i++) {
-        const val = dataArray[i] / 255;
-        const barH = val * H * 0.75;
-        const x = (i / barCount) * W + gap / 2;
+      // ── Head ──
+      pc.beginPath();
+      pc.ellipse(cx, H * 0.42, W * 0.26, H * 0.29, 0, 0, Math.PI * 2);
+      pc.fillStyle = '#7a4e2e';
+      pc.fill();
 
-        // Gradient from burnt orange at peak to dim at base
-        const grad = waveCtx.createLinearGradient(0, cy - barH / 2, 0, cy + barH / 2);
-        grad.addColorStop(0,   'rgba(232,146,62,' + (0.4 + val * 0.6) + ')');
-        grad.addColorStop(0.5, 'rgba(184,92,26,'  + (0.6 + val * 0.4) + ')');
-        grad.addColorStop(1,   'rgba(232,146,62,' + (0.4 + val * 0.6) + ')');
+      // Face shading
+      const fh = pc.createRadialGradient(cx - W * 0.05, H * 0.33, 2, cx, H * 0.4, W * 0.24);
+      fh.addColorStop(0, 'rgba(210,160,110,0.2)');
+      fh.addColorStop(1, 'rgba(0,0,0,0.25)');
+      pc.beginPath();
+      pc.ellipse(cx, H * 0.42, W * 0.26, H * 0.29, 0, 0, Math.PI * 2);
+      pc.fillStyle = fh;
+      pc.fill();
 
-        waveCtx.fillStyle = grad;
-        waveCtx.beginPath();
-        waveCtx.roundRect(x, cy - barH / 2, barW, barH, 2);
-        waveCtx.fill();
+      // ── Hat ──
+      // Brim
+      pc.beginPath();
+      pc.ellipse(cx, H * 0.195, W * 0.38, H * 0.055, 0, 0, Math.PI * 2);
+      pc.fillStyle = '#2d1a08';
+      pc.fill();
+      // Crown
+      pc.beginPath();
+      pc.moveTo(cx - W * 0.21, H * 0.195);
+      pc.lineTo(cx - W * 0.18, H * 0.04);
+      pc.quadraticCurveTo(cx, H * 0.01, cx + W * 0.18, H * 0.04);
+      pc.lineTo(cx + W * 0.21, H * 0.195);
+      pc.closePath();
+      pc.fillStyle = '#2d1a08';
+      pc.fill();
+      // Hat band
+      pc.beginPath();
+      pc.moveTo(cx - W * 0.21, H * 0.195);
+      pc.lineTo(cx - W * 0.185, H * 0.155);
+      pc.lineTo(cx + W * 0.185, H * 0.155);
+      pc.lineTo(cx + W * 0.21, H * 0.195);
+      pc.closePath();
+      pc.fillStyle = '#b85c1a';
+      pc.fill();
+
+      // ── Grey hair at temples ──
+      pc.beginPath();
+      pc.ellipse(cx - W * 0.24, H * 0.37, W * 0.055, H * 0.09, -0.3, 0, Math.PI * 2);
+      pc.fillStyle = '#888';
+      pc.fill();
+      pc.beginPath();
+      pc.ellipse(cx + W * 0.24, H * 0.37, W * 0.055, H * 0.09, 0.3, 0, Math.PI * 2);
+      pc.fillStyle = '#888';
+      pc.fill();
+
+      // ── Eyebrows (bushy, grey) ──
+      pc.strokeStyle = '#666';
+      pc.lineWidth = Math.max(3, W * 0.012);
+      pc.lineCap = 'round';
+      pc.beginPath();
+      pc.moveTo(cx - W * 0.17, H * 0.355);
+      pc.quadraticCurveTo(cx - W * 0.1, H * 0.33, cx - W * 0.03, H * 0.348);
+      pc.stroke();
+      pc.beginPath();
+      pc.moveTo(cx + W * 0.03, H * 0.348);
+      pc.quadraticCurveTo(cx + W * 0.1, H * 0.33, cx + W * 0.17, H * 0.355);
+      pc.stroke();
+
+      // ── Eyes ──
+      pc.fillStyle = '#e8dcc8';
+      pc.beginPath();
+      pc.ellipse(cx - W * 0.1, H * 0.395, W * 0.055, H * 0.036, 0, 0, Math.PI * 2);
+      pc.fill();
+      pc.beginPath();
+      pc.ellipse(cx + W * 0.1, H * 0.395, W * 0.055, H * 0.036, 0, 0, Math.PI * 2);
+      pc.fill();
+      // Irises
+      pc.fillStyle = '#3d2a18';
+      pc.beginPath();
+      pc.arc(cx - W * 0.1, H * 0.395, W * 0.03, 0, Math.PI * 2);
+      pc.fill();
+      pc.beginPath();
+      pc.arc(cx + W * 0.1, H * 0.395, W * 0.03, 0, Math.PI * 2);
+      pc.fill();
+      // Pupils
+      pc.fillStyle = '#0a0502';
+      pc.beginPath();
+      pc.arc(cx - W * 0.1, H * 0.397, W * 0.014, 0, Math.PI * 2);
+      pc.fill();
+      pc.beginPath();
+      pc.arc(cx + W * 0.1, H * 0.397, W * 0.014, 0, Math.PI * 2);
+      pc.fill();
+      // Shine
+      pc.fillStyle = 'rgba(255,255,255,0.65)';
+      pc.beginPath();
+      pc.arc(cx - W * 0.093, H * 0.387, W * 0.007, 0, Math.PI * 2);
+      pc.fill();
+      pc.beginPath();
+      pc.arc(cx + W * 0.107, H * 0.387, W * 0.007, 0, Math.PI * 2);
+      pc.fill();
+
+      // ── Weathered lines (wrinkles) ──
+      pc.strokeStyle = 'rgba(60,30,10,0.35)';
+      pc.lineWidth = 1.2;
+      // Crow's feet
+      pc.beginPath();
+      pc.moveTo(cx - W * 0.155, H * 0.405);
+      pc.lineTo(cx - W * 0.195, H * 0.41);
+      pc.stroke();
+      pc.beginPath();
+      pc.moveTo(cx - W * 0.155, H * 0.415);
+      pc.lineTo(cx - W * 0.19, H * 0.425);
+      pc.stroke();
+      pc.beginPath();
+      pc.moveTo(cx + W * 0.155, H * 0.405);
+      pc.lineTo(cx + W * 0.195, H * 0.41);
+      pc.stroke();
+      pc.beginPath();
+      pc.moveTo(cx + W * 0.155, H * 0.415);
+      pc.lineTo(cx + W * 0.19, H * 0.425);
+      pc.stroke();
+
+      // ── Nose ──
+      pc.strokeStyle = 'rgba(26,10,2,0.5)';
+      pc.lineWidth = 2;
+      pc.beginPath();
+      pc.moveTo(cx - W * 0.022, H * 0.432);
+      pc.lineTo(cx - W * 0.022, H * 0.468);
+      pc.quadraticCurveTo(cx, H * 0.48, cx + W * 0.022, H * 0.468);
+      pc.lineTo(cx + W * 0.022, H * 0.432);
+      pc.stroke();
+
+      // ── Grey Beard / Moustache ──
+      // Moustache
+      pc.fillStyle = '#aaa';
+      pc.beginPath();
+      pc.ellipse(cx - W * 0.055, H * 0.496, W * 0.055, H * 0.018, -0.1, 0, Math.PI * 2);
+      pc.fill();
+      pc.beginPath();
+      pc.ellipse(cx + W * 0.055, H * 0.496, W * 0.055, H * 0.018, 0.1, 0, Math.PI * 2);
+      pc.fill();
+      // Beard body
+      pc.beginPath();
+      pc.ellipse(cx, H * 0.565, W * 0.19, H * 0.085, 0, 0, Math.PI * 2);
+      pc.fillStyle = '#999';
+      pc.fill();
+      // Beard shading
+      pc.beginPath();
+      pc.ellipse(cx, H * 0.565, W * 0.19, H * 0.085, 0, 0, Math.PI * 2);
+      pc.fillStyle = 'rgba(26,10,2,0.15)';
+      pc.fill();
+
+      // ── Mouth (animated) ──
+      const mY = H * 0.515;
+      const mW = W * 0.09;
+      const openH = H * 0.045 * mouth;
+
+      if (mouth < 0.05) {
+        // Closed
+        pc.strokeStyle = '#1a0a02';
+        pc.lineWidth = 2;
+        pc.beginPath();
+        pc.moveTo(cx - mW, mY);
+        pc.quadraticCurveTo(cx, mY + H * 0.01, cx + mW, mY);
+        pc.stroke();
+      } else {
+        // Inner mouth
+        pc.beginPath();
+        pc.ellipse(cx, mY + openH * 0.4, mW * 0.8, openH * 0.7, 0, 0, Math.PI * 2);
+        pc.fillStyle = '#0d0603';
+        pc.fill();
+        // Teeth
+        pc.beginPath();
+        pc.ellipse(cx, mY + openH * 0.1, mW * 0.65, openH * 0.4, 0, 0, Math.PI * 2);
+        pc.fillStyle = '#e0d4c0';
+        pc.fill();
+        // Upper lip
+        pc.beginPath();
+        pc.moveTo(cx - mW, mY);
+        pc.quadraticCurveTo(cx, mY - H * 0.015, cx + mW, mY);
+        pc.quadraticCurveTo(cx, mY + openH * 0.2, cx - mW, mY);
+        pc.fillStyle = '#7a3a1e';
+        pc.fill();
+        // Lower lip
+        pc.beginPath();
+        pc.moveTo(cx - mW, mY);
+        pc.quadraticCurveTo(cx, mY + openH * 1.8, cx + mW, mY);
+        pc.quadraticCurveTo(cx, mY + openH * 1.2, cx - mW, mY);
+        pc.fillStyle = '#8a4525';
+        pc.fill();
       }
 
-      // Glow overlay
-      const glow = waveCtx.createRadialGradient(cx, cy, 0, cx, cy, W * 0.5);
-      glow.addColorStop(0, 'rgba(184,92,26,0.08)');
-      glow.addColorStop(1, 'rgba(0,0,0,0)');
-      waveCtx.fillStyle = glow;
-      waveCtx.fillRect(0, 0, W, H);
+      // ── Ears ──
+      pc.fillStyle = '#7a4e2e';
+      pc.beginPath();
+      pc.ellipse(cx - W * 0.26, H * 0.42, W * 0.04, H * 0.06, 0.1, 0, Math.PI * 2);
+      pc.fill();
+      pc.beginPath();
+      pc.ellipse(cx + W * 0.26, H * 0.42, W * 0.04, H * 0.06, -0.1, 0, Math.PI * 2);
+      pc.fill();
     }
 
-    function startVisualizer(source) {
+    // ── Audio-driven mouth animation ─────────────────────────────────────────
+    function startMouthAnimation(source) {
       if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
       analyser = audioCtx.createAnalyser();
       analyser.fftSize = 256;
       source.connect(analyser);
       analyser.connect(audioCtx.destination);
-
-      const bufferLength = analyser.frequencyBinCount;
-      const dataArray = new Uint8Array(bufferLength);
+      const data = new Uint8Array(analyser.frequencyBinCount);
 
       function loop() {
         animFrameId = requestAnimationFrame(loop);
-        analyser.getByteFrequencyData(dataArray);
-        drawWave(dataArray, bufferLength);
+        analyser.getByteFrequencyData(data);
+        // Average first 10 bins (voice fundamentals)
+        let sum = 0;
+        for (let i = 0; i < 10; i++) sum += data[i];
+        const avg = sum / 10 / 255;
+        mouthOpen = Math.min(1, avg * 2.5);
+        drawPortrait(mouthOpen);
       }
       loop();
     }
 
-    function stopVisualizer() {
+    function stopMouthAnimation() {
       if (animFrameId) { cancelAnimationFrame(animFrameId); animFrameId = null; }
-      drawIdle();
+      mouthOpen = 0;
+      drawPortrait(0);
     }
-
-    // Draw idle state on load
-    drawIdle();
 
     function setSpeaking(state) {
       isSpeaking = state;
       if (avatarStatus) avatarStatus.textContent = state ? 'Speaking...' : 'Ready';
     }
+
+    // Initial draw
+    setTimeout(() => {
+      portraitCanvas.width  = portraitCanvas.offsetWidth;
+      portraitCanvas.height = portraitCanvas.offsetHeight;
+      drawPortrait(0);
+    }, 100);
 
     // ── Auto-resize textarea ──────────────────────────────────────────────────
     inputEl.addEventListener('input', function () {
@@ -921,10 +1101,10 @@
             const decoded  = await audioCtx.decodeAudioData(arrayBuf);
             const source   = audioCtx.createBufferSource();
             source.buffer  = decoded;
-            startVisualizer(source);
+            startMouthAnimation(source);
             source.start(0);
             setSpeaking(true);
-            source.onended = () => { setSpeaking(false); stopVisualizer(); };
+            source.onended = () => { setSpeaking(false); stopMouthAnimation(); };
           } catch (audioErr) {
             console.error('Audio playback error:', audioErr);
             // Fallback: plain Audio element
