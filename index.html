@@ -696,6 +696,7 @@
     window.addEventListener('resize', resizeCanvas);
 
     function drawPortrait(mouth) {
+      try {
       const W = portraitCanvas.width  || portraitCanvas.offsetWidth  || 400;
       const H = portraitCanvas.height || portraitCanvas.offsetHeight || 600;
       const cx = W / 2, cy = H / 2;
@@ -728,8 +729,18 @@
       pc.fill();
 
       // ── Neck ──
+      const nX = cx - W * 0.07, nY = H * 0.56, nW = W * 0.14, nH = H * 0.14, nR = 4;
       pc.beginPath();
-      pc.roundRect(cx - W * 0.07, H * 0.56, W * 0.14, H * 0.14, 4);
+      pc.moveTo(nX + nR, nY);
+      pc.lineTo(nX + nW - nR, nY);
+      pc.arcTo(nX + nW, nY, nX + nW, nY + nR, nR);
+      pc.lineTo(nX + nW, nY + nH - nR);
+      pc.arcTo(nX + nW, nY + nH, nX + nW - nR, nY + nH, nR);
+      pc.lineTo(nX + nR, nY + nH);
+      pc.arcTo(nX, nY + nH, nX, nY + nH - nR, nR);
+      pc.lineTo(nX, nY + nR);
+      pc.arcTo(nX, nY, nX + nR, nY, nR);
+      pc.closePath();
       pc.fillStyle = '#7a4e2e';
       pc.fill();
 
@@ -928,6 +939,7 @@
       pc.beginPath();
       pc.ellipse(cx + W * 0.26, H * 0.42, W * 0.04, H * 0.06, -0.1, 0, Math.PI * 2);
       pc.fill();
+      } catch(e) { console.warn('Portrait draw error:', e); }
     }
 
     // ── Audio-driven mouth animation ─────────────────────────────────────────
