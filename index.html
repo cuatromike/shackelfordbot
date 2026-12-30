@@ -1053,7 +1053,18 @@
             avatarPhoto.style.display = 'block';
             setSpeaking(false);
           }, { once: true });
-          avatarVideo.play().catch(err => console.error('Video play error:', err));
+          avatarVideo.play().catch(() => {
+            // Autoplay blocked — show play button on latest message
+            const bubbles    = messagesEl.querySelectorAll('.message.bot .message-bubble');
+            const lastBubble = bubbles[bubbles.length - 1];
+            if (lastBubble) {
+              const playBtn = document.createElement('button');
+              playBtn.textContent = '▶ Play response';
+              playBtn.style.cssText = 'display:block;margin-top:8px;background:#8B6914;color:#f5e6c8;border:none;padding:4px 12px;cursor:pointer;font-family:inherit;font-size:0.85em;';
+              playBtn.onclick = () => { avatarVideo.play(); playBtn.remove(); };
+              lastBubble.appendChild(playBtn);
+            }
+          });
         }
 
         // No pre-audio — wait for D-ID video
