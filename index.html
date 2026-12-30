@@ -673,11 +673,10 @@
 
     // ── State ─────────────────────────────────────────────────────────────────
     const conversationHistory = [];
-    let isLoading = false;
+    let isLoading  = false;
     let isSpeaking = false;
-    let mouthOpenAmount = 0;   // 0.0 – 1.0
-    let mouthTarget    = 0;
-    let mouthTimer     = null;
+    let mouthOpen  = 0;   // 0 = closed, 1 = fully open
+    let audioCtx   = null, analyser = null, animFrameId = null;
 
     // ── DOM refs ──────────────────────────────────────────────────────────────
     const messagesEl        = document.getElementById('chatMessages');
@@ -686,14 +685,8 @@
     const statusDot         = document.getElementById('statusDot');
     const statusLabel       = document.getElementById('statusLabel');
     const speakingIndicator = document.getElementById('speakingIndicator');
-    const avatarStatus      = document.getElementById('avatarStatus');
     const portraitCanvas    = document.getElementById('portraitCanvas');
     const pc                = portraitCanvas.getContext('2d');
-
-    // ── Portrait Renderer ─────────────────────────────────────────────────────
-    let isSpeaking = false;
-    let mouthOpen  = 0;   // 0 = closed, 1 = fully open
-    let audioCtx = null, analyser = null, animFrameId = null;
 
     function resizeCanvas() {
       portraitCanvas.width  = portraitCanvas.offsetWidth;
@@ -967,7 +960,6 @@
 
     function setSpeaking(state) {
       isSpeaking = state;
-      if (avatarStatus) avatarStatus.textContent = state ? 'Speaking...' : 'Ready';
     }
 
     // Initial draw
@@ -1003,7 +995,6 @@
       if (state) {
         statusDot.classList.add('loading');
         statusLabel.textContent = 'Shackelford — Thinking...';
-        if (avatarStatus) avatarStatus.textContent = 'Thinking...';
       } else {
         statusDot.classList.remove('loading');
         statusLabel.textContent = 'Shackelford — Ready';
