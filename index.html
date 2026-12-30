@@ -1035,35 +1035,19 @@
         conversationHistory.push({ role: 'assistant', content: reply });
         appendMessage('bot', reply);
 
-        // ── Play D-ID video or fall back to ElevenLabs audio ────────────────
-        if (data.videoUrl) {
-          // Show talking video, hide static photo
-          avatarPhoto.style.display = 'none';
-          avatarVideo.style.display = 'block';
-          avatarVideo.src = data.videoUrl;
-          setSpeaking(true);
-          avatarVideo.addEventListener('ended', () => {
-            avatarVideo.style.display = 'none';
-            avatarPhoto.style.display = 'block';
-            setSpeaking(false);
-          }, { once: true });
-          avatarVideo.play().catch(err => console.error('Video play error:', err));
-        } else if (data.audio) {
-          // No video — play audio only with speaking indicator
+        // ── Play audio immediately, then poll for D-ID video ─────────────────
+        function playAudio(audioB64) {
           try {
-            const audioBytes = atob(data.audio);
+            const audioBytes = atob(audioB64);
             const audioArray = new Uint8Array(audioBytes.length);
             for (let i = 0; i < audioBytes.length; i++) audioArray[i] = audioBytes.charCodeAt(i);
             const blob     = new Blob([audioArray], { type: 'audio/mpeg' });
             const audioUrl = URL.createObjectURL(blob);
             const audio    = new Audio(audioUrl);
-
             audio.addEventListener('play',  () => setSpeaking(true));
             audio.addEventListener('ended', () => setSpeaking(false));
             audio.addEventListener('pause', () => setSpeaking(false));
-
             audio.play().catch(() => {
-              // Autoplay blocked — show play button
               const bubbles    = messagesEl.querySelectorAll('.message.bot .message-bubble');
               const lastBubble = bubbles[bubbles.length - 1];
               if (lastBubble) {
@@ -1079,7 +1063,48 @@
           }
         }
 
-        if (data.didError) console.warn('D-ID error:', data.didError);
+        function playVideo(videoUrl) {
+          avatarPhoto.style.display = 'none';
+          avatarVideo.style.display = 'block';
+          avatarVideo.src = videoUrl;
+          setSpeaking(true);
+          avatarVideo.addEventListener('ended', () => {
+            avatarVideo.style.display = 'none';
+            avatarPhoto.style.display = 'block';
+            setSpeaking(false);
+          }, { once: true });
+          avatarVideo.play().catch(err => console.error('Video play error:', err));
+        }
+
+        // Play audio right away
+        if (data.audio) playAudio(data.audio);
+
+        // Poll for D-ID video in the background
+        if (data.talkId) {
+          (async function pollVideo(talkId) {
+            for (let i = 0; i < 20; i++) {
+              await new Promise(function(r) { setTimeout(r, 2000); });
+              try {
+                const pr = await fetch(WORKER_URL + '/poll?id=' + talkId);
+                if (pr.ok) {
+                  const pd = await pr.json();
+                  console.log('D-ID poll:', pd.status, pd.videoUrl || '');
+                  if (pd.status === 'done' && pd.videoUrl) {
+                    playVideo(pd.videoUrl);
+                    return;
+                  }
+                  if (pd.status === 'error') {
+                    console.warn('D-ID render error:', pd.error);
+                    return;
+                  }
+                }
+              } catch (e) { console.warn('Poll error:', e); }
+            }
+            console.warn('D-ID polling timed out');
+          })(data.talkId);
+        }
+
+        if (data.didError) console.warn('D-ID submit error:', data.didError);
         if (data.ttsError) console.warn('TTS error:', data.ttsError);
 
       } catch (err) {
