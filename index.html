@@ -727,6 +727,7 @@
           <div class="bar"></div><div class="bar"></div><div class="bar"></div>
           <div class="bar"></div><div class="bar"></div><div class="bar"></div>
         </div>
+        <button id="stopAudioBtn" title="Stop audio" style="display:none;margin-top:10px;background:transparent;border:1px solid var(--border-light);color:var(--cream-dim);border-radius:6px;padding:4px 12px;cursor:pointer;font-size:0.8rem;letter-spacing:0.05em;">&#9646;&#9646; Stop</button>
       </div>
 
       <!-- Right: Chat -->
@@ -854,6 +855,8 @@
     let isLoading  = false;
     let isSpeaking = false;
     let audioCtx = null, animFrameId = null;
+    let activeAudioSource = null;  // AudioBufferSourceNode
+    let activeAudioEl = null;      // fallback Audio element
 
     // ── DOM refs ──────────────────────────────────────────────────────────────
     const messagesEl        = document.getElementById('chatMessages');
@@ -862,6 +865,7 @@
     const statusDot         = document.getElementById('statusDot');
     const statusLabel       = document.getElementById('statusLabel');
     const speakingIndicator = document.getElementById('speakingIndicator');
+    const stopAudioBtn      = document.getElementById('stopAudioBtn');
     const fileInput         = document.getElementById('fileInput');
     const attachBtn         = document.getElementById('attachBtn');
     const attachmentPreview = document.getElementById('attachmentPreview');
@@ -943,16 +947,32 @@
     // ── Speaking state ────────────────────────────────────────────────────────
     function startSpeaking() {
       speakingIndicator.classList.add('active');
+      stopAudioBtn.style.display = 'inline-block';
     }
 
     function stopSpeaking() {
       if (animFrameId) { cancelAnimationFrame(animFrameId); animFrameId = null; }
       speakingIndicator.classList.remove('active');
+      stopAudioBtn.style.display = 'none';
     }
 
     function setSpeaking(state) {
       if (!state) stopSpeaking();
     }
+
+    // Stop button — kills active audio immediately
+    stopAudioBtn.addEventListener('click', () => {
+      if (activeAudioSource) {
+        try { activeAudioSource.stop(); } catch(e) {}
+        activeAudioSource = null;
+      }
+      if (activeAudioEl) {
+        activeAudioEl.pause();
+        activeAudioEl.src = '';
+        activeAudioEl = null;
+      }
+      stopSpeaking();
+    });
 
     // ── Auto-resize textarea ──────────────────────────────────────────────────
     inputEl.addEventListener('input', function () {
@@ -1120,9 +1140,10 @@
             const source   = audioCtx.createBufferSource();
             source.buffer  = decoded;
             source.connect(audioCtx.destination);
+            activeAudioSource = source;
             source.start(0);
             startSpeaking();
-            source.onended = () => { setSpeaking(false); };
+            source.onended = () => { activeAudioSource = null; setSpeaking(false); };
           } catch (audioErr) {
             console.error('Audio playback error:', audioErr);
             // Fallback: plain Audio element
@@ -1131,8 +1152,9 @@
             const audioArray = new Uint8Array(audioBytes.length);
             for (let i = 0; i < audioBytes.length; i++) audioArray[i] = audioBytes.charCodeAt(i);
             audio.src = URL.createObjectURL(new Blob([audioArray], { type: 'audio/mpeg' }));
+            activeAudioEl = audio;
             audio.addEventListener('play',  () => setSpeaking(true));
-            audio.addEventListener('ended', () => setSpeaking(false));
+            audio.addEventListener('ended', () => { activeAudioEl = null; setSpeaking(false); });
             audio.play().catch(() => {
               const bubbles    = messagesEl.querySelectorAll('.message.bot .message-bubble');
               const lastBubble = bubbles[bubbles.length - 1];
